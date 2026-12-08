@@ -31,14 +31,18 @@ export async function POST(request: Request) {
     const supabase = createSupabaseAdminClient();
     const { data: booking, error: bookingError } = await supabase
       .from("bookings")
-      .select("id, total_kobo, paystack_reference, status, payment_status")
+      .select("id, booking_reference, total_kobo, paystack_reference, status, payment_status")
       .eq("id", body.bookingId)
       .maybeSingle();
 
     if (bookingError) {
       return NextResponse.json({ error: "Could not load the booking." }, { status: 500 });
     }
-    if (!booking || booking.paystack_reference !== body.reference) {
+    if (
+      !booking ||
+      (booking.paystack_reference !== body.reference &&
+        booking.booking_reference !== body.reference)
+    ) {
       return NextResponse.json({ error: "Booking or payment reference was not found." }, { status: 404 });
     }
 
@@ -56,9 +60,19 @@ export async function POST(request: Request) {
 
     const { data: updatedBooking, error: updateError } = await supabase
       .from("bookings")
-      .update({ status: "confirmed", payment_status: "paid", paid_at: new Date().toISOString() })
+      .update({
+        paystack_reference: body.reference,
+        status: "confirmed",
+        payment_status: "paid",
+        paid_at: new Date().toISOString(),
+      })
       .eq("id", booking.id)
-      .eq("paystack_reference", body.reference)
+      .in(
+        "paystack_reference",
+        [booking.paystack_reference, body.reference].filter(
+          (reference): reference is string => reference !== null,
+        ),
+      )
       .in("status", ["pending", "confirmed"])
       .in("payment_status", ["unpaid", "paid"])
       .select("id, booking_reference, status, payment_status, total_kobo")

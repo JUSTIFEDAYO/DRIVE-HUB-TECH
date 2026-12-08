@@ -2,17 +2,22 @@ import { notFound } from "next/navigation";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import type { BookingRow, VehicleRow } from "@/types/database";
 import { formatNaira, formatZone } from "@/components/format";
-import { VerificationBadge } from "@/components/VerificationBadge";
+import { PaymentReturnVerification } from "@/components/PaymentReturnVerification";
 import { ReceiptActions } from "@/components/ReceiptActions";
 
 export const dynamic = "force-dynamic";
 
 export default async function BookingConfirmationPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ bookingId: string }>;
+  searchParams: Promise<{ reference?: string | string[] }>;
 }) {
-  const { bookingId } = await params;
+  const [{ bookingId }, query] = await Promise.all([params, searchParams]);
+  const paystackReference = Array.isArray(query.reference)
+    ? query.reference[0] ?? ""
+    : query.reference ?? "";
   let booking: BookingRow | null = null;
   let vehicle: VehicleRow | null = null;
 
@@ -59,13 +64,11 @@ export default async function BookingConfirmationPage({
               <p className="section-kicker">{bookingStatusLabel}</p>
               <h1 className="mt-2 text-4xl font-black">{booking.booking_reference}</h1>
             </div>
-            {paymentPaid ? (
-              <VerificationBadge label="Payment Confirmed" />
-            ) : (
-              <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-black text-amber-800">
-                {booking.payment_status === "paid" ? "Payment received" : "Payment Pending"}
-              </span>
-            )}
+            <PaymentReturnVerification
+              bookingId={booking.id}
+              reference={paystackReference}
+              initialStatus={booking.payment_status}
+            />
           </div>
 
           <div className="mt-8 grid gap-5 border-y border-slate-200 py-7 sm:grid-cols-2">

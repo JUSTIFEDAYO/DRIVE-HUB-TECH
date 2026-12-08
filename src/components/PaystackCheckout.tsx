@@ -1,105 +1,61 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { FormEvent, useState } from "react";
 
-declare global {
-  interface Window {
-    PaystackPop?: {
-      setup: (options: {
-        key: string;
-        email: string;
-        amount: number;
-        ref: string;
-        currency: "NGN";
-        callback: (response: { reference: string }) => void;
-        onClose: () => void;
-      }) => { iframe: { open: () => void } };
-    };
-  }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function PaystackCheckout({
-  bookingId,
-  reference,
-  email,
-  amountKobo,
-  publicKey,
-}: {
-  bookingId: string;
-  reference: string;
-  email: string;
-  amountKobo: number;
-  publicKey: string;
-}) {
-  const router = useRouter();
-  const [ready, setReady] = useState(false);
-  const [processing, setProcessing] = useState(false);
+export function PaystackCheckout({ bookingId }: { bookingId: string }) {
+  const [isPaying, setIsPaying] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    if (document.querySelector('script[data-paystack-inline="true"]')) {
-      queueMicrotask(() => setReady(Boolean(window.PaystackPop)));
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = "https://js.paystack.co/v1/inline.js";
-    script.async = true;
-    script.dataset.paystackInline = "true";
-    script.onload = () => setReady(true);
-    script.onerror = () => setError("Could not load Paystack checkout.");
-    document.body.appendChild(script);
-  }, []);
-
-  async function pay() {
+  async function pay(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsPaying(true);
     setError("");
-    if (!publicKey) {
-      setError("Paystack public key is not configured.");
-      return;
-    }
-    if (!window.PaystackPop) {
-      setError("Paystack checkout is still loading.");
-      return;
-    }
 
-    const handler = window.PaystackPop.setup({
-      key: publicKey,
-      email,
-      amount: amountKobo,
-      ref: reference,
-      currency: "NGN",
-      callback: async (response) => {
-        setProcessing(true);
-        try {
-          const verification = await fetch("/api/paystack/verify", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ bookingId, reference: response.reference }),
-          });
-          const data = await verification.json();
-          if (!verification.ok) throw new Error(data.error ?? "Payment verification failed.");
-          router.push(`/bookings/${bookingId}`);
-          router.refresh();
-        } catch (verificationError) {
-          setError(
-            verificationError instanceof Error
-              ? verificationError.message
-              : "Payment verification failed.",
-          );
-          setProcessing(false);
-        }
-      },
-      onClose: () => setProcessing(false),
-    });
-    handler.iframe.open();
+    try {
+      const response = await fetch("/api/paystack/initialize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bookingId }),
+      });
+      const result: unknown = await response.json();
+
+      if (!response.ok) {
+        const message =
+          isRecord(result) && typeof result.error === "string"
+            ? result.error
+            : "Paystack initialization failed.";
+        throw new Error(message);
+      }
+
+      if (!isRecord(result) || typeof result.authorization_url !== "string") {
+        throw new Error("Paystack did not return a checkout URL.");
+      }
+
+      window.location.href = result.authorization_url;
+    } catch (paymentError) {
+      setError(
+        paymentError instanceof Error
+          ? paymentError.message
+          : "Paystack initialization failed.",
+      );
+      setIsPaying(false);
+    }
   }
 
   return (
-    <div>
-      {error && <p className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm font-bold text-red-700">{error}</p>}
-      <button className="primary-button w-full" type="button" onClick={pay} disabled={!ready || processing}>
-        {processing ? "Verifying Payment..." : ready ? "Pay Securely with Paystack" : "Loading Secure Checkout..."}
+    <form onSubmit={pay}>
+      {error && (
+        <p className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm font-bold text-red-700" role="alert">
+          {error}
+        </p>
+      )}
+      <button className="primary-button w-full" type="submit" disabled={isPaying}>
+        {isPaying ? "Processing Payment..." : "Pay Securely with Paystack"}
       </button>
-    </div>
+    </form>
   );
 }

@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { NextResponse } from "next/server";
 import { calculatePricing } from "@/lib/pricing";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
@@ -140,7 +140,7 @@ export async function POST(request: Request) {
     const year = new Date().getUTCFullYear();
     // booking_reference is also the bearer value used by the booking SELECT RLS policy.
     const bookingReference = `DH-${year}-${randomBytes(16).toString("hex").toUpperCase()}`;
-    const paystackReference = `drivehub_${randomUUID().replaceAll("-", "")}`;
+    const paystackReference = bookingReference;
     const { data: booking, error: insertError } = await supabase
       .from("bookings")
       .insert({

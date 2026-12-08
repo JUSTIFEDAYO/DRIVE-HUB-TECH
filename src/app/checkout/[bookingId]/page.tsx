@@ -46,12 +46,14 @@ export default async function CheckoutPage({
         <h1 className="mt-2 text-4xl font-black">Review and pay.</h1>
         <div className="mt-8 grid gap-6 md:grid-cols-[1fr_380px]">
           <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <div className="flex items-start justify-between gap-4">
-              <div>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
                 <p className="text-xs font-black uppercase tracking-widest text-slate-500">Booking reference</p>
-                <h2 className="mt-1 text-xl font-black">{booking.booking_reference}</h2>
+                <h2 className="mt-1 break-all text-xl font-black">{booking.booking_reference}</h2>
               </div>
-              <VerificationBadge label="Pending Payment" />
+              <div className="shrink-0">
+                <VerificationBadge label="Pending Payment" />
+              </div>
             </div>
 
             <div className="mt-6 grid gap-5 border-t border-slate-100 pt-6 sm:grid-cols-2">
@@ -101,10 +103,6 @@ export default async function CheckoutPage({
               <div className="mt-6">
                 <PaystackCheckout
                   bookingId={booking.id}
-                  reference={booking.paystack_reference}
-                  email={booking.customer_email}
-                  amountKobo={Number(booking.total_kobo)}
-                  publicKey={process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY ?? ""}
                 />
               </div>
             ) : booking.payment_status === "paid" ? (
