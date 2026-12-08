@@ -1,0 +1,189 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { NextResponse } from "next/server";
+import { calculatePricing } from "@/lib/pricing";
+import { createSupabaseAdminClient } from "@/lib/supabase/server";
+import type { AddonCode, CityZone, ServiceTierType } from "@/types/pricing";
+
+export const runtime = "nodejs";
+
+const SERVICE_TIERS: readonly ServiceTierType[] = ["chauffeur", "self_drive", "escort_convoy"];
+const CITY_ZONES: readonly CityZone[] = [
+  "akure_alagbaka",
+  "akure_ijapo",
+  "akure_oba_adesida",
+  "akure_airport",
+  "ondo_city_yaba",
+  "ondo_city_oka",
+  "ondo_city_unimed",
+];
+const ADDONS: readonly AddonCode[] = [
+  "airport_meet_greet",
+  "extra_security_detail",
+  "child_seat",
+  "fuel_full_tank",
+];
+
+type BookingRequest = {
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string;
+  serviceTier: ServiceTierType;
+  vehicleId: string;
+  pickupZone: CityZone;
+  dropoffZone: CityZone;
+  startDate: string;
+  endDate: string;
+  addons: AddonCode[];
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isShortText(value: unknown, maximumLength: number): value is string {
+  return typeof value === "string" && value.trim().length > 0 && value.trim().length <= maximumLength;
+}
+
+function parseBookingRequest(value: unknown): BookingRequest | null {
+  if (!isRecord(value)) return null;
+  if (
+    !isShortText(value.customerName, 120) ||
+    !isShortText(value.customerEmail, 254) ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.customerEmail.trim()) ||
+    !isShortText(value.customerPhone, 40) ||
+    typeof value.serviceTier !== "string" ||
+    !SERVICE_TIERS.includes(value.serviceTier as ServiceTierType) ||
+    typeof value.vehicleId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.vehicleId) ||
+    typeof value.pickupZone !== "string" ||
+    !CITY_ZONES.includes(value.pickupZone as CityZone) ||
+    typeof value.dropoffZone !== "string" ||
+    !CITY_ZONES.includes(value.dropoffZone as CityZone) ||
+    typeof value.startDate !== "string" ||
+    typeof value.endDate !== "string" ||
+    !Array.isArray(value.addons) ||
+    value.addons.some((addon) => typeof addon !== "string" || !ADDONS.includes(addon as AddonCode))
+  ) {
+    return null;
+  }
+
+  return {
+    customerName: value.customerName.trim(),
+    customerEmail: value.customerEmail.trim().toLowerCase(),
+    customerPhone: value.customerPhone.trim(),
+    serviceTier: value.serviceTier as ServiceTierType,
+    vehicleId: value.vehicleId,
+    pickupZone: value.pickupZone as CityZone,
+    dropoffZone: value.dropoffZone as CityZone,
+    startDate: value.startDate,
+    endDate: value.endDate,
+    addons: value.addons as AddonCode[],
+  };
+}
+
+export async function POST(request: Request) {
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+
+  const input = parseBookingRequest(body);
+  if (!input) {
+    return NextResponse.json({ error: "Booking details are invalid or incomplete." }, { status: 400 });
+  }
+
+  let pricing;
+  try {
+    const supabase = createSupabaseAdminClient();
+    const { data: vehicle, error: vehicleError } = await supabase
+      .from("vehicles")
+      .select("id, partner_id, allowed_tiers, daily_rate_kobo, is_verified, is_available")
+      .eq("id", input.vehicleId)
+      .maybeSingle();
+
+    if (vehicleError) {
+      return NextResponse.json({ error: "Could not load the selected vehicle." }, { status: 500 });
+    }
+    if (!vehicle || !vehicle.is_verified || !vehicle.is_available || !vehicle.allowed_tiers.includes(input.serviceTier)) {
+      return NextResponse.json({ error: "The selected vehicle is not available for this service." }, { status: 400 });
+    }
+
+    const { data: partner, error: partnerError } = await supabase
+      .from("fleet_partners")
+      .select("id, is_verified")
+      .eq("id", vehicle.partner_id)
+      .maybeSingle();
+    if (partnerError) {
+      return NextResponse.json({ error: "Could not verify the selected vehicle partner." }, { status: 500 });
+    }
+    if (!partner?.is_verified) {
+      return NextResponse.json({ error: "The selected vehicle is not available for booking." }, { status: 400 });
+    }
+
+    const dailyRateKobo = Number(vehicle.daily_rate_kobo);
+    if (!Number.isSafeInteger(dailyRateKobo) || dailyRateKobo <= 0) {
+      return NextResponse.json({ error: "The selected vehicle has an invalid rate." }, { status: 500 });
+    }
+
+    pricing = calculatePricing({
+      serviceTier: input.serviceTier,
+      vehicleDailyRateKobo: dailyRateKobo,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      pickupZone: input.pickupZone,
+      dropoffZone: input.dropoffZone,
+      addons: input.addons,
+    });
+
+    const year = new Date().getUTCFullYear();
+    const bookingReference = `DH-${year}-${randomBytes(3).toString("hex").toUpperCase()}`;
+    const paystackReference = `drivehub_${randomUUID().replaceAll("-", "")}`;
+    const { data: booking, error: insertError } = await supabase
+      .from("bookings")
+      .insert({
+        booking_reference: bookingReference,
+        customer_name: input.customerName,
+        customer_email: input.customerEmail,
+        customer_phone: input.customerPhone,
+        service_tier: input.serviceTier,
+        vehicle_id: vehicle.id,
+        pickup_zone: input.pickupZone,
+        dropoff_zone: input.dropoffZone,
+        start_date: input.startDate,
+        end_date: input.endDate,
+        days_count: pricing.daysCount,
+        addons: [...new Set(input.addons)],
+        subtotal_kobo: pricing.baseTotalKobo,
+        intercity_surcharge_kobo: pricing.intercitySurchargeKobo,
+        addons_total_kobo: pricing.addonsTotalKobo,
+        total_kobo: pricing.totalKobo,
+        status: "pending",
+        payment_status: "unpaid",
+        paystack_reference: paystackReference,
+      })
+      .select("id, booking_reference, total_kobo, paystack_reference")
+      .single();
+
+    if (insertError || !booking) {
+      return NextResponse.json({ error: "Could not create the booking." }, { status: 500 });
+    }
+
+    return NextResponse.json(
+      {
+        bookingId: booking.id,
+        bookingReference: booking.booking_reference,
+        paystackReference: booking.paystack_reference,
+        totalKobo: Number(booking.total_kobo),
+        pricing,
+      },
+      { status: 201 },
+    );
+  } catch (error) {
+    if (error instanceof Error && /date|integer|zone|tier|add-on/i.test(error.message)) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    return NextResponse.json({ error: "Booking could not be completed." }, { status: 500 });
+  }
+}
