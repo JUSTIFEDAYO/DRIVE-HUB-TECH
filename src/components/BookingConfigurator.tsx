@@ -1,0 +1,260 @@
+"use client";
+
+import { FormEvent, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { calculatePricing } from "@/lib/pricing";
+import type { AddonCode, CityZone, ServiceTierType } from "@/types/pricing";
+import type { VehicleRow } from "@/types/database";
+import { formatNaira } from "@/components/format";
+
+const tierOptions: Array<{ value: ServiceTierType; label: string }> = [
+  { value: "chauffeur", label: "Chauffeur-Driven" },
+  { value: "self_drive", label: "Self-Drive" },
+  { value: "escort_convoy", label: "Escort & Convoy" },
+];
+
+const zoneOptions: Array<{ value: CityZone; label: string }> = [
+  { value: "akure_alagbaka", label: "Akure — Alagbaka" },
+  { value: "akure_ijapo", label: "Akure — Ijapo" },
+  { value: "akure_oba_adesida", label: "Akure — Oba Adesida" },
+  { value: "akure_airport", label: "Akure Airport" },
+  { value: "ondo_city_yaba", label: "Ondo City — Yaba" },
+  { value: "ondo_city_oka", label: "Ondo City — Oka" },
+  { value: "ondo_city_unimed", label: "Ondo City — UNIMED" },
+];
+
+const addonOptions: Array<{ value: AddonCode; label: string }> = [
+  { value: "airport_meet_greet", label: "Airport meet and greet" },
+  { value: "extra_security_detail", label: "Extra security detail" },
+  { value: "child_seat", label: "Child seat" },
+  { value: "fuel_full_tank", label: "Full tank of fuel" },
+];
+
+function isoDate(offset = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
+
+export function BookingConfigurator({
+  vehicles,
+  initialVehicleId,
+  initialTier,
+}: {
+  vehicles: VehicleRow[];
+  initialVehicleId: string;
+  initialTier: ServiceTierType;
+}) {
+  const router = useRouter();
+  const [serviceTier, setServiceTier] = useState<ServiceTierType>(initialTier);
+  const [vehicleId, setVehicleId] = useState(initialVehicleId);
+  const [pickupZone, setPickupZone] = useState<CityZone>("akure_alagbaka");
+  const [dropoffZone, setDropoffZone] = useState<CityZone>("akure_airport");
+  const [startDate, setStartDate] = useState(isoDate());
+  const [endDate, setEndDate] = useState(isoDate(1));
+  const [addons, setAddons] = useState<AddonCode[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  const allowedVehicles = useMemo(
+    () => vehicles.filter((vehicle) => vehicle.allowed_tiers.includes(serviceTier)),
+    [vehicles, serviceTier],
+  );
+
+  const selectedVehicle =
+    allowedVehicles.find((vehicle) => vehicle.id === vehicleId) ??
+    allowedVehicles[0];
+
+  const pricing = useMemo(() => {
+    if (!selectedVehicle) return null;
+    try {
+      return calculatePricing({
+        serviceTier,
+        vehicleDailyRateKobo: Number(selectedVehicle.daily_rate_kobo),
+        startDate,
+        endDate,
+        pickupZone,
+        dropoffZone,
+        addons,
+      });
+    } catch {
+      return null;
+    }
+  }, [selectedVehicle, serviceTier, startDate, endDate, pickupZone, dropoffZone, addons]);
+
+  function toggleAddon(code: AddonCode) {
+    setAddons((current) =>
+      current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
+    );
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSubmitting(true);
+    setError("");
+
+    if (!selectedVehicle) {
+      setError("Please select an available vehicle.");
+      setSubmitting(false);
+      return;
+    }
+
+    const form = new FormData(event.currentTarget);
+    const payload = {
+      customerName: String(form.get("customerName") ?? ""),
+      customerEmail: String(form.get("customerEmail") ?? ""),
+      customerPhone: String(form.get("customerPhone") ?? ""),
+      serviceTier,
+      vehicleId: selectedVehicle.id,
+      pickupZone,
+      dropoffZone,
+      startDate,
+      endDate,
+      addons,
+    };
+
+    try {
+      const response = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Could not create booking.");
+      router.push(`/checkout/${data.bookingId}`);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Could not create booking.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_380px]">
+      <div className="space-y-6">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+          <h2 className="text-lg font-black">1. Choose a service tier</h2>
+          <div className="mt-4 grid gap-3 md:grid-cols-3">
+            {tierOptions.map((tier) => (
+              <button
+                key={tier.value}
+                type="button"
+                onClick={() => {
+                  setServiceTier(tier.value);
+                  setVehicleId("");
+                }}
+                className={`rounded-xl border p-4 text-left font-black ${serviceTier === tier.value ? "border-[#F59E0B] bg-[#F59E0B]/10 ring-2 ring-[#F59E0B]/20" : "border-slate-200 bg-white"}`}
+              >
+                {tier.label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+          <h2 className="text-lg font-black">2. Vehicle and route</h2>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div>
+              <label className="field-label" htmlFor="vehicle">Vehicle</label>
+              <select
+                className="field"
+                id="vehicle"
+                value={selectedVehicle?.id ?? ""}
+                onChange={(event) => setVehicleId(event.target.value)}
+                required
+              >
+                {allowedVehicles.length === 0 && <option value="">No vehicles available</option>}
+                {allowedVehicles.map((vehicle) => (
+                  <option key={vehicle.id} value={vehicle.id}>
+                    {vehicle.name} — {formatNaira(Number(vehicle.daily_rate_kobo))}/day
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="pickup">Pickup zone</label>
+              <select className="field" id="pickup" value={pickupZone} onChange={(event) => setPickupZone(event.target.value as CityZone)}>
+                {zoneOptions.map((zone) => <option key={zone.value} value={zone.value}>{zone.label}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="field-label" htmlFor="dropoff">Dropoff zone</label>
+              <select className="field" id="dropoff" value={dropoffZone} onChange={(event) => setDropoffZone(event.target.value as CityZone)}>
+                {zoneOptions.map((zone) => <option key={zone.value} value={zone.value}>{zone.label}</option>)}
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="field-label" htmlFor="startDate">Start date</label>
+                <input className="field" id="startDate" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} required />
+              </div>
+              <div>
+                <label className="field-label" htmlFor="endDate">End date</label>
+                <input className="field" id="endDate" type="date" min={startDate} value={endDate} onChange={(event) => setEndDate(event.target.value)} required />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+          <h2 className="text-lg font-black">3. Add-ons</h2>
+          <div className="mt-4 grid gap-3 md:grid-cols-2">
+            {addonOptions.map((addon) => (
+              <label key={addon.value} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${addons.includes(addon.value) ? "border-[#F59E0B] bg-[#F59E0B]/10" : "border-slate-200"}`}>
+                <input type="checkbox" checked={addons.includes(addon.value)} onChange={() => toggleAddon(addon.value)} />
+                <span className="font-bold">{addon.label}</span>
+              </label>
+            ))}
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+          <h2 className="text-lg font-black">4. Customer details</h2>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            <div>
+              <label className="field-label" htmlFor="customerName">Full name</label>
+              <input className="field" id="customerName" name="customerName" required maxLength={120} />
+            </div>
+            <div>
+              <label className="field-label" htmlFor="customerPhone">Phone</label>
+              <input className="field" id="customerPhone" name="customerPhone" required maxLength={40} />
+            </div>
+            <div className="md:col-span-2">
+              <label className="field-label" htmlFor="customerEmail">Email</label>
+              <input className="field" id="customerEmail" name="customerEmail" type="email" required maxLength={254} />
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside className="h-fit rounded-2xl bg-[#0F172A] p-6 text-white lg:sticky lg:top-28">
+        <p className="text-xs font-black uppercase tracking-[0.14em] text-[#F59E0B]">Live price breakdown</p>
+        {pricing ? (
+          <>
+            <div className="mt-5 space-y-3">
+              {pricing.lineItems.map((item) => (
+                <div key={item.code} className="flex justify-between gap-4 text-sm">
+                  <span className={item.amountKobo < 0 ? "text-emerald-300" : "text-slate-300"}>{item.label}</span>
+                  <strong className={item.amountKobo < 0 ? "text-emerald-300" : ""}>{item.amountKobo < 0 ? "-" : ""}{formatNaira(Math.abs(item.amountKobo))}</strong>
+                </div>
+              ))}
+            </div>
+            <div className="mt-5 flex items-end justify-between border-t border-white/15 pt-5">
+              <div>
+                <div className="text-sm text-slate-300">{pricing.daysCount} day{pricing.daysCount === 1 ? "" : "s"}</div>
+                <div className="text-sm text-slate-300">Total in NGN</div>
+              </div>
+              <strong className="text-3xl">{formatNaira(pricing.totalKobo)}</strong>
+            </div>
+          </>
+        ) : (
+          <p className="mt-5 text-sm text-slate-300">Complete the dates and route to calculate pricing.</p>
+        )}
+        {error && <p className="mt-4 rounded-lg bg-red-500/15 px-3 py-2 text-sm font-bold text-red-200">{error}</p>}
+        <button className="primary-button mt-6 w-full" type="submit" disabled={submitting || !selectedVehicle || !pricing}>
+          {submitting ? "Creating Booking..." : "Continue to Secure Checkout"}
+        </button>
+      </aside>
+    </form>
+  );
+}
