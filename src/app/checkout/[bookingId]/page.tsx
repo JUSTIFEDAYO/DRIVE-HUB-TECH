@@ -40,23 +40,25 @@ export default async function CheckoutPage({
   if (!booking) notFound();
 
   return (
-    <section className="min-h-[70vh] bg-[#F8FAFC] py-12">
+    <section className="min-h-[70vh] bg-[#F8FAFC] pt-8 pb-16 sm:pt-12">
       <div className="container-shell max-w-[1000px]">
         <p className="section-kicker">Secure checkout</p>
         <h1 className="mt-2 text-4xl font-black">Review and pay.</h1>
-        <div className="mt-8 grid gap-6 md:grid-cols-[1fr_380px]">
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <div className="mt-8 grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="min-w-0 max-w-full overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
+              <div className="min-w-0 max-w-full overflow-hidden">
                 <p className="text-xs font-black uppercase tracking-widest text-slate-500">Booking reference</p>
-                <h2 className="mt-1 break-all text-xl font-black">{booking.booking_reference}</h2>
+                <h2 className="mt-1 max-w-full break-all font-mono text-base font-bold leading-snug tracking-tight sm:text-xl md:text-2xl">
+                  {booking.booking_reference}
+                </h2>
               </div>
               <div className="shrink-0">
                 <VerificationBadge label="Pending Payment" />
               </div>
             </div>
 
-            <div className="mt-6 grid gap-5 border-t border-slate-100 pt-6 sm:grid-cols-2">
+            <div className="mt-6 grid grid-cols-1 gap-5 border-t border-slate-100 pt-6 sm:grid-cols-2">
               <div>
                 <p className="text-xs font-bold text-slate-500">Vehicle</p>
                 <p className="mt-1 font-black">{vehicle?.name ?? "Selected vehicle"}</p>
@@ -84,15 +86,15 @@ export default async function CheckoutPage({
             </div>
           </div>
 
-          <aside className="h-fit rounded-2xl bg-[#0F172A] p-6 text-white">
+          <aside className="h-fit min-w-0 max-w-full rounded-2xl bg-[#0F172A] p-5 text-white sm:p-6">
             <h2 className="font-black">Itemized summary</h2>
             <div className="mt-5 space-y-3 text-sm">
-              <div className="flex justify-between gap-4"><span className="text-slate-300">Base rental</span><strong>{formatNaira(Number(booking.subtotal_kobo))}</strong></div>
+              <div className="flex justify-between gap-4"><span className="min-w-0 text-slate-300">Base rental</span><strong className="shrink-0">{formatNaira(Number(booking.subtotal_kobo))}</strong></div>
               {Number(booking.intercity_surcharge_kobo) > 0 && (
-                <div className="flex justify-between gap-4"><span className="text-slate-300">Inter-city surcharge</span><strong>{formatNaira(Number(booking.intercity_surcharge_kobo))}</strong></div>
+                <div className="flex justify-between gap-4"><span className="min-w-0 break-words text-slate-300">Inter-city surcharge</span><strong className="shrink-0">{formatNaira(Number(booking.intercity_surcharge_kobo))}</strong></div>
               )}
               {Number(booking.addons_total_kobo) > 0 && (
-                <div className="flex justify-between gap-4"><span className="text-slate-300">Add-ons</span><strong>{formatNaira(Number(booking.addons_total_kobo))}</strong></div>
+                <div className="flex justify-between gap-4"><span className="min-w-0 text-slate-300">Add-ons</span><strong className="shrink-0">{formatNaira(Number(booking.addons_total_kobo))}</strong></div>
               )}
               <div className="flex items-end justify-between border-t border-white/15 pt-4">
                 <span className="text-slate-300">Total</span>

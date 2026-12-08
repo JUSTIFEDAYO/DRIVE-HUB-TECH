@@ -130,11 +130,11 @@ export function BookingConfigurator({
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-6 lg:grid-cols-[1fr_380px]">
+    <form onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)]">
       <div className="space-y-6">
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
           <h2 className="text-lg font-black">1. Choose a service tier</h2>
-          <div className="mt-4 grid gap-3 md:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {tierOptions.map((tier) => (
               <button
                 key={tier.value}
@@ -153,7 +153,7 @@ export function BookingConfigurator({
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
           <h2 className="text-lg font-black">2. Vehicle and route</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="field-label" htmlFor="vehicle">Vehicle</label>
               <select
@@ -183,14 +183,14 @@ export function BookingConfigurator({
                 {zoneOptions.map((zone) => <option key={zone.value} value={zone.value}>{zone.label}</option>)}
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
                 <label className="field-label" htmlFor="startDate">Start date</label>
-                <input className="field" id="startDate" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} required />
+                <input className="field min-w-0" id="startDate" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} required />
               </div>
               <div>
                 <label className="field-label" htmlFor="endDate">End date</label>
-                <input className="field" id="endDate" type="date" min={startDate} value={endDate} onChange={(event) => setEndDate(event.target.value)} required />
+                <input className="field min-w-0" id="endDate" type="date" min={startDate} value={endDate} onChange={(event) => setEndDate(event.target.value)} required />
               </div>
             </div>
           </div>
@@ -198,7 +198,7 @@ export function BookingConfigurator({
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
           <h2 className="text-lg font-black">3. Add-ons</h2>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             {addonOptions.map((addon) => (
               <label key={addon.value} className={`flex cursor-pointer items-center gap-3 rounded-xl border p-4 ${addons.includes(addon.value) ? "border-[#F59E0B] bg-[#F59E0B]/10" : "border-slate-200"}`}>
                 <input type="checkbox" checked={addons.includes(addon.value)} onChange={() => toggleAddon(addon.value)} />
@@ -210,7 +210,7 @@ export function BookingConfigurator({
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
           <h2 className="text-lg font-black">4. Customer details</h2>
-          <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="field-label" htmlFor="customerName">Full name</label>
               <input className="field" id="customerName" name="customerName" required maxLength={120} />
@@ -227,15 +227,15 @@ export function BookingConfigurator({
         </section>
       </div>
 
-      <aside className="h-fit rounded-2xl bg-[#0F172A] p-6 text-white lg:sticky lg:top-28">
+      <aside className="h-fit min-w-0 max-w-full rounded-2xl bg-[#0F172A] p-5 text-white sm:p-6 lg:sticky lg:top-28">
         <p className="text-xs font-black uppercase tracking-[0.14em] text-[#F59E0B]">Live price breakdown</p>
         {pricing ? (
           <>
             <div className="mt-5 space-y-3">
               {pricing.lineItems.map((item) => (
                 <div key={item.code} className="flex justify-between gap-4 text-sm">
-                  <span className={item.amountKobo < 0 ? "text-emerald-300" : "text-slate-300"}>{item.label}</span>
-                  <strong className={item.amountKobo < 0 ? "text-emerald-300" : ""}>{item.amountKobo < 0 ? "-" : ""}{formatNaira(Math.abs(item.amountKobo))}</strong>
+                  <span className={`min-w-0 break-words ${item.amountKobo < 0 ? "text-emerald-300" : "text-slate-300"}`}>{item.label}</span>
+                  <strong className={`shrink-0 ${item.amountKobo < 0 ? "text-emerald-300" : ""}`}>{item.amountKobo < 0 ? "-" : ""}{formatNaira(Math.abs(item.amountKobo))}</strong>
                 </div>
               ))}
             </div>
@@ -244,7 +244,7 @@ export function BookingConfigurator({
                 <div className="text-sm text-slate-300">{pricing.daysCount} day{pricing.daysCount === 1 ? "" : "s"}</div>
                 <div className="text-sm text-slate-300">Total in NGN</div>
               </div>
-              <strong className="text-3xl">{formatNaira(pricing.totalKobo)}</strong>
+              <strong className="shrink-0 text-2xl sm:text-3xl">{formatNaira(pricing.totalKobo)}</strong>
             </div>
           </>
         ) : (

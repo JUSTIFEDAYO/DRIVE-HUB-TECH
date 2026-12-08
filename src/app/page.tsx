@@ -47,10 +47,10 @@ export default async function HomePage() {
     <>
       <section className="relative overflow-hidden bg-[#0F172A] text-white">
         <div className="absolute right-[-10%] top-[-30%] h-[500px] w-[500px] rounded-full bg-[#F59E0B]/10 blur-3xl" />
-        <div className="container-shell relative grid items-center gap-10 py-20 md:min-h-[620px] md:grid-cols-[1.15fr_0.85fr]">
+        <div className="container-shell relative grid min-w-0 grid-cols-1 items-center gap-10 py-20 md:min-h-[620px] md:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <div>
             <p className="text-sm font-black uppercase tracking-[0.18em] text-[#F59E0B]">Akure ↔ Ondo City Mobility</p>
-            <h1 className="mt-5 max-w-3xl text-5xl font-black leading-[1.05] md:text-7xl">
+            <h1 className="mt-5 max-w-3xl text-4xl font-black leading-[1.05] sm:text-5xl md:text-6xl lg:text-7xl">
               Move with confidence across Ondo State.
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-8 text-slate-300">
@@ -81,7 +81,7 @@ export default async function HomePage() {
                   <div className="mt-1 font-black">Ondo City</div>
                 </div>
               </div>
-              <div className="mt-6 grid grid-cols-2 gap-3 text-sm">
+              <div className="mt-6 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
                 <div className="rounded-xl bg-slate-100 p-3"><strong>Akure</strong><br /><span className="text-slate-500">Alagbaka · Ijapo</span></div>
                 <div className="rounded-xl bg-slate-100 p-3"><strong>Ondo City</strong><br /><span className="text-slate-500">Yaba · Oka · UNIMED</span></div>
               </div>
@@ -94,7 +94,7 @@ export default async function HomePage() {
         <div className="container-shell">
           <p className="section-kicker">Our services</p>
           <h2 className="mt-3 text-4xl font-black">A service tier for every movement.</h2>
-          <div className="mt-8 grid gap-5 md:grid-cols-3">
+          <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {tiers.map((item) => (
               <article key={item.tier} className="rounded-2xl border border-slate-200 p-6 shadow-sm">
                 <span className="rounded-full bg-[#F59E0B]/15 px-3 py-1 text-xs font-black text-amber-800">{item.highlight}</span>
@@ -141,7 +141,7 @@ export default async function HomePage() {
       </section>
 
       <section id="partners" className="bg-[#F8FAFC] py-20">
-        <div className="container-shell grid gap-10 md:grid-cols-[0.8fr_1.2fr]">
+        <div className="container-shell grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
           <div>
             <p className="section-kicker">Fleet partner onboarding</p>
             <h2 className="mt-3 text-4xl font-black">Put your vehicles to work locally.</h2>

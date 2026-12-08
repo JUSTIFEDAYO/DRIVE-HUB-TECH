@@ -56,13 +56,15 @@ export default async function BookingConfirmationPage({
   }[booking.status];
 
   return (
-    <section className="min-h-[70vh] bg-[#F8FAFC] py-12">
+    <section className="min-h-[70vh] bg-[#F8FAFC] px-0 pt-8 pb-16 sm:pt-12">
       <div className="container-shell max-w-[900px]">
-        <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm md:p-10">
+        <div className="min-w-0 max-w-full overflow-hidden rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-8 md:p-10">
           <div className="flex flex-wrap items-start justify-between gap-5">
-            <div>
+            <div className="min-w-0 max-w-full overflow-hidden">
               <p className="section-kicker">{bookingStatusLabel}</p>
-              <h1 className="mt-2 text-4xl font-black">{booking.booking_reference}</h1>
+              <h1 className="mt-2 max-w-full break-all font-mono text-base font-bold leading-snug tracking-tight sm:text-xl md:text-2xl">
+                {booking.booking_reference}
+              </h1>
             </div>
             <PaymentReturnVerification
               bookingId={booking.id}
@@ -71,7 +73,7 @@ export default async function BookingConfirmationPage({
             />
           </div>
 
-          <div className="mt-8 grid gap-5 border-y border-slate-200 py-7 sm:grid-cols-2">
+          <div className="mt-8 grid min-w-0 grid-cols-1 gap-5 border-y border-slate-200 py-7 sm:grid-cols-2">
             <div>
               <p className="text-xs font-bold uppercase text-slate-500">Vehicle</p>
               <p className="mt-1 text-lg font-black">{vehicle?.name ?? "Selected vehicle"}</p>
@@ -93,14 +95,14 @@ export default async function BookingConfirmationPage({
           <div className="mt-8">
             <h2 className="text-xl font-black">Receipt summary</h2>
             <div className="mt-4 space-y-3 text-sm">
-              <div className="flex justify-between gap-4"><span className="text-slate-600">Customer</span><strong>{booking.customer_name}</strong></div>
-              <div className="flex justify-between gap-4"><span className="text-slate-600">Duration</span><strong>{booking.days_count} day{booking.days_count === 1 ? "" : "s"}</strong></div>
-              <div className="flex justify-between gap-4"><span className="text-slate-600">Base rental</span><strong>{formatNaira(Number(booking.subtotal_kobo))}</strong></div>
+              <div className="flex justify-between gap-4"><span className="min-w-0 text-slate-600">Customer</span><strong className="min-w-0 break-words text-right">{booking.customer_name}</strong></div>
+              <div className="flex justify-between gap-4"><span className="min-w-0 text-slate-600">Duration</span><strong className="shrink-0">{booking.days_count} day{booking.days_count === 1 ? "" : "s"}</strong></div>
+              <div className="flex justify-between gap-4"><span className="min-w-0 text-slate-600">Base rental</span><strong className="shrink-0">{formatNaira(Number(booking.subtotal_kobo))}</strong></div>
               {Number(booking.intercity_surcharge_kobo) > 0 && (
-                <div className="flex justify-between gap-4"><span className="text-slate-600">Akure–Ondo inter-city surcharge</span><strong>{formatNaira(Number(booking.intercity_surcharge_kobo))}</strong></div>
+                <div className="flex justify-between gap-4"><span className="min-w-0 break-words text-slate-600">Akure–Ondo inter-city surcharge</span><strong className="shrink-0">{formatNaira(Number(booking.intercity_surcharge_kobo))}</strong></div>
               )}
               {Number(booking.addons_total_kobo) > 0 && (
-                <div className="flex justify-between gap-4"><span className="text-slate-600">Add-ons ({addons.join(", ")})</span><strong>{formatNaira(Number(booking.addons_total_kobo))}</strong></div>
+                <div className="flex justify-between gap-4"><span className="min-w-0 break-words text-slate-600">Add-ons ({addons.join(", ")})</span><strong className="shrink-0">{formatNaira(Number(booking.addons_total_kobo))}</strong></div>
               )}
               <div className="flex items-end justify-between border-t border-slate-200 pt-4">
                 <span className="font-black">{paymentPaid ? "Amount paid" : "Amount due"}</span>

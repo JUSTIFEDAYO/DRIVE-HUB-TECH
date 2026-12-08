@@ -2,8 +2,8 @@ import { PartnerForm } from "@/components/PartnerForm";
 
 export default function PartnersPage() {
   return (
-    <section className="min-h-[70vh] bg-[#F8FAFC] py-16">
-      <div className="container-shell grid gap-10 md:grid-cols-[0.75fr_1.25fr]">
+    <section className="min-h-[70vh] bg-[#F8FAFC] pt-8 pb-16 sm:pt-12">
+      <div className="container-shell grid grid-cols-1 gap-10 lg:grid-cols-[0.75fr_1.25fr]">
         <div>
           <p className="section-kicker">Fleet Partner Portal</p>
           <h1 className="mt-3 text-4xl font-black text-[#0F172A]">Grow with verified mobility demand.</h1>

@@ -31,7 +31,7 @@ export default async function BookPage({
     : "chauffeur";
 
   return (
-    <section className="bg-[#F8FAFC] py-12">
+    <section className="bg-[#F8FAFC] pt-8 pb-16 sm:pt-12">
       <div className="container-shell">
         <p className="section-kicker">Secure booking</p>
         <h1 className="mt-2 text-4xl font-black">Configure your mobility.</h1>
