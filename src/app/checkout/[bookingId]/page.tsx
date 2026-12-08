@@ -97,7 +97,7 @@ export default async function CheckoutPage({
                 <strong className="text-3xl">{formatNaira(Number(booking.total_kobo))}</strong>
               </div>
             </div>
-            {booking.paystack_reference && (
+            {booking.status === "pending" && booking.payment_status === "unpaid" && booking.paystack_reference ? (
               <div className="mt-6">
                 <PaystackCheckout
                   bookingId={booking.id}
@@ -107,6 +107,14 @@ export default async function CheckoutPage({
                   publicKey={process.env.NEXT_PUBLIC_PAYSTACK_PUBLIC_KEY ?? ""}
                 />
               </div>
+            ) : booking.payment_status === "paid" ? (
+              <p className="mt-6 rounded-lg bg-emerald-500/15 px-4 py-3 text-sm font-bold text-emerald-200">
+                Payment has been received for this booking.
+              </p>
+            ) : (
+              <p className="mt-6 rounded-lg bg-amber-500/15 px-4 py-3 text-sm font-bold text-amber-100">
+                This booking is not available for payment.
+              </p>
             )}
           </aside>
         </div>

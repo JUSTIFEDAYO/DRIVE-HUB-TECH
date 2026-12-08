@@ -41,6 +41,14 @@ export default async function BookingConfirmationPage({
   const addons = Array.isArray(booking.addons)
     ? booking.addons.map(String)
     : [];
+  const paymentPaid = booking.payment_status === "paid";
+  const bookingStatusLabel = {
+    pending: "Payment pending",
+    confirmed: "Booking confirmed",
+    in_progress: "Rental in progress",
+    completed: "Rental completed",
+    cancelled: "Booking cancelled",
+  }[booking.status];
 
   return (
     <section className="min-h-[70vh] bg-[#F8FAFC] py-12">
@@ -48,14 +56,14 @@ export default async function BookingConfirmationPage({
         <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm md:p-10">
           <div className="flex flex-wrap items-start justify-between gap-5">
             <div>
-              <p className="section-kicker">Booking confirmed</p>
+              <p className="section-kicker">{bookingStatusLabel}</p>
               <h1 className="mt-2 text-4xl font-black">{booking.booking_reference}</h1>
             </div>
-            {booking.payment_status === "paid" ? (
+            {paymentPaid ? (
               <VerificationBadge label="Payment Confirmed" />
             ) : (
               <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-black text-amber-800">
-                Payment Pending
+                {booking.payment_status === "paid" ? "Payment received" : "Payment Pending"}
               </span>
             )}
           </div>
@@ -92,7 +100,7 @@ export default async function BookingConfirmationPage({
                 <div className="flex justify-between gap-4"><span className="text-slate-600">Add-ons ({addons.join(", ")})</span><strong>{formatNaira(Number(booking.addons_total_kobo))}</strong></div>
               )}
               <div className="flex items-end justify-between border-t border-slate-200 pt-4">
-                <span className="font-black">Amount paid</span>
+                <span className="font-black">{paymentPaid ? "Amount paid" : "Amount due"}</span>
                 <strong className="text-3xl text-[#0F172A]">{formatNaira(Number(booking.total_kobo))}</strong>
               </div>
             </div>

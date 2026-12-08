@@ -7,6 +7,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": rootDir + "src",
+      "server-only": rootDir + "tests/server-only.ts",
     },
   },
   test: {

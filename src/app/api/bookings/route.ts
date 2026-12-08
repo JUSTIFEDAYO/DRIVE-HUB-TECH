@@ -138,7 +138,8 @@ export async function POST(request: Request) {
     });
 
     const year = new Date().getUTCFullYear();
-    const bookingReference = `DH-${year}-${randomBytes(3).toString("hex").toUpperCase()}`;
+    // booking_reference is also the bearer value used by the booking SELECT RLS policy.
+    const bookingReference = `DH-${year}-${randomBytes(16).toString("hex").toUpperCase()}`;
     const paystackReference = `drivehub_${randomUUID().replaceAll("-", "")}`;
     const { data: booking, error: insertError } = await supabase
       .from("bookings")

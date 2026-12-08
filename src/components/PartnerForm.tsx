@@ -8,6 +8,7 @@ export function PartnerForm() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const formElement = event.currentTarget;
     setSubmitting(true);
     setStatus("");
 
@@ -30,7 +31,7 @@ export function PartnerForm() {
       if (!response.ok) throw new Error(data.error ?? "Could not submit application.");
 
       setStatus("Application received. The DriveHub fleet desk will review and contact you.");
-      event.currentTarget.reset();
+      formElement.reset();
     } catch (error) {
       setStatus(error instanceof Error ? error.message : "Could not submit application.");
     } finally {
