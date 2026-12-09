@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { PartnerForm } from "@/components/PartnerForm";
-import { FleetShowcase } from "@/components/FleetShowcase";
+import { FleetSection } from "@/components/fleet/FleetSection";
 import { VerificationBadge } from "@/components/VerificationBadge";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import type { VehicleRow } from "@/types/database";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,7 @@ const tiers = [
 
 export default async function HomePage() {
   let vehicles: VehicleRow[] = [];
+  let verifiedVehicleCount = 0;
   try {
     const supabase = createSupabaseServerClient();
     const { data } = await supabase
@@ -39,8 +41,20 @@ export default async function HomePage() {
       .eq("is_available", true)
       .order("created_at", { ascending: false });
     vehicles = (data as VehicleRow[] | null) ?? [];
+    verifiedVehicleCount = vehicles.length;
   } catch {
     vehicles = [];
+  }
+
+  try {
+    const supabase = createSupabaseAdminClient();
+    const { count, error } = await supabase
+      .from("vehicles")
+      .select("id", { count: "exact", head: true })
+      .eq("is_verified", true);
+    if (!error && count !== null) verifiedVehicleCount = count;
+  } catch {
+    verifiedVehicleCount = vehicles.length;
   }
 
   return (
@@ -119,7 +133,10 @@ export default async function HomePage() {
             <VerificationBadge label="Verified Fleet Partner" />
           </div>
           <div className="mt-8">
-            <FleetShowcase vehicles={vehicles} />
+            <FleetSection
+              initialVehicles={vehicles}
+              totalCount={verifiedVehicleCount}
+            />
           </div>
         </div>
       </section>
