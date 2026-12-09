@@ -15,6 +15,10 @@ export type BookingStatus =
   | "cancelled";
 
 export type PaymentStatus = "unpaid" | "paid" | "failed" | "refunded";
+export type ProfileRole = "user" | "partner" | "admin";
+export type VerificationStatus = "unverified" | "pending" | "verified" | "rejected";
+export type WithdrawalStatus = "pending" | "approved" | "paid" | "rejected";
+export type DisputeStatus = "open" | "under_review" | "resolved_refund" | "resolved_release";
 
 export type Json =
   | string
@@ -39,6 +43,7 @@ export type FleetPartnerRow = Record<string, unknown> & {
   email: string;
   is_verified: boolean;
   city: string;
+  profile_id: string | null;
   created_at: string;
 }
 
@@ -65,6 +70,12 @@ export type VehicleRow = Record<string, unknown> & {
   is_verified: boolean;
   is_available: boolean;
   image_url: string | null;
+  caution_deposit: number;
+  chauffeur_daily_rate: number;
+  transmission: string | null;
+  location: string | null;
+  images: string[];
+  rejection_reason: string | null;
   created_at: string;
 }
 
@@ -74,6 +85,7 @@ export type BookingRow = Record<string, unknown> & {
   customer_name: string;
   customer_email: string;
   customer_phone: string;
+  customer_id: string | null;
   service_tier: ServiceTierType;
   vehicle_id: string;
   pickup_zone: CityZone;
@@ -102,6 +114,59 @@ export type WebhookEventRow = Record<string, unknown> & {
   processed_at: string;
 }
 
+export type ProfileRow = Record<string, unknown> & {
+  id: string;
+  email: string | null;
+  role: ProfileRole;
+  verification_status: VerificationStatus;
+  kyc_doc_url: string | null;
+  business_name: string | null;
+  is_suspended: boolean;
+  rejection_reason: string | null;
+  created_at: string;
+};
+
+export type PartnerWalletRow = Record<string, unknown> & {
+  partner_id: string;
+  available_balance: number;
+  pending_balance: number;
+  bank_code: string | null;
+  account_number: string | null;
+  account_name: string | null;
+  recipient_code: string | null;
+  updated_at: string;
+};
+
+export type WithdrawalRow = Record<string, unknown> & {
+  id: string;
+  partner_id: string;
+  amount: number;
+  status: WithdrawalStatus;
+  admin_note: string | null;
+  paystack_transfer_ref: string | null;
+  created_at: string;
+};
+
+export type DisputeRow = Record<string, unknown> & {
+  id: string;
+  booking_id: string;
+  opened_by: string;
+  against_user_id: string;
+  reason: string;
+  status: DisputeStatus;
+  resolution_note: string | null;
+  created_at: string;
+};
+
+export type DisputeMessageRow = Record<string, unknown> & {
+  id: string;
+  dispute_id: string;
+  sender_id: string;
+  message: string;
+  evidence_url: string | null;
+  created_at: string;
+};
+
 export interface Database {
   public: {
     Tables: {
@@ -122,6 +187,14 @@ export interface Database {
         | "daily_rate_kobo"
         | "plate_number"
         | "home_zone"
+      >;
+      profiles: TableDefinition<ProfileRow, "id">;
+      partner_wallets: TableDefinition<PartnerWalletRow, "partner_id">;
+      withdrawals: TableDefinition<WithdrawalRow, "partner_id" | "amount">;
+      disputes: TableDefinition<DisputeRow, "booking_id" | "opened_by" | "reason">;
+      dispute_messages: TableDefinition<
+        DisputeMessageRow,
+        "dispute_id" | "sender_id" | "message"
       >;
       bookings: TableDefinition<
         BookingRow,
@@ -155,6 +228,12 @@ export interface Database {
           p_amount_kobo: number;
         };
         Returns: string;
+      };
+      drivehub_profile_role: { Args: Record<string, never>; Returns: string | null };
+      drivehub_is_admin: { Args: Record<string, never>; Returns: boolean };
+      drivehub_is_booking_party: {
+        Args: { target_booking_id: string; target_user_id: string };
+        Returns: boolean;
       };
     };
     Enums: {
