@@ -177,7 +177,15 @@ export default function DashboardClient() {
   }, [router]);
 
   useEffect(() => {
-    void loadDashboard();
+    let active = true;
+    async function load() {
+      await Promise.resolve();
+      if (active) await loadDashboard();
+    }
+    void load();
+    return () => {
+      active = false;
+    };
   }, [loadDashboard]);
 
   async function uploadKyc(file: File | undefined) {

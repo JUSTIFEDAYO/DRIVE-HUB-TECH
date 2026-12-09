@@ -165,7 +165,10 @@ export default function AdminDashboardClient() {
     else router.replace("/admin/login");
   }
 
-  const profiles = (payload.profiles as DirectoryProfile[] | undefined) ?? [];
+  const profiles = useMemo(
+    () => (payload.profiles as DirectoryProfile[] | undefined) ?? [],
+    [payload.profiles],
+  );
   const filteredProfiles = useMemo(() => {
     const normalized = search.trim().toLowerCase();
     return profiles.filter((profile) => {
@@ -305,6 +308,7 @@ function PartnerApplicationCard({
   const [phone, setPhone] = useState(application.fleetPartner?.phone ?? "");
   const [city, setCity] = useState(application.fleetPartner?.city ?? "Akure");
   const profileId = application.profile?.id;
+  const submittedAt = application.fleetPartner?.created_at ?? application.profile?.created_at;
 
   return (
     <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
@@ -312,7 +316,7 @@ function PartnerApplicationCard({
         <div className="min-w-0">
           <h2 className="break-words text-lg font-bold text-slate-900">{application.fleetPartner?.company_name ?? application.profile?.business_name ?? "Partner application"}</h2>
           <p className="mt-1 break-all text-sm text-slate-600">{application.profile?.email ?? application.fleetPartner?.email ?? "No matching account email"}</p>
-          <p className="mt-1 text-xs text-slate-500">Submitted {new Date(application.fleetPartner?.created_at ?? application.profile?.created_at ?? Date.now()).toLocaleDateString()}</p>
+          <p className="mt-1 text-xs text-slate-500">Submitted {submittedAt ? new Date(submittedAt).toLocaleDateString() : "date unavailable"}</p>
         </div>
         <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ring-1 ${statusClass(application.profile?.verification_status ?? "pending")}`}>
           {application.profile?.verification_status ?? "unlinked"}

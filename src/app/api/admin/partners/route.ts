@@ -27,7 +27,6 @@ export async function GET(request: Request) {
       auth.admin
         .from("fleet_partners")
         .select("*")
-        .eq("is_verified", false)
         .order("created_at", { ascending: false }),
     ]);
 
@@ -36,11 +35,12 @@ export async function GET(request: Request) {
     }
 
     const profiles = profilesResult.data ?? [];
-    const unverifiedPartners = (partnersResult.data ?? []) as FleetPartnerRow[];
+    const allPartners = (partnersResult.data ?? []) as FleetPartnerRow[];
+    const unverifiedPartners = allPartners.filter((partner) => !partner.is_verified);
     const relevantProfiles = profiles.filter((profile) => {
       const hasApplication =
         profile.verification_status === "pending" ||
-        Boolean(profile.business_name) ||
+        (profile.verification_status !== "verified" && Boolean(profile.business_name)) ||
         unverifiedPartners.some(
           (partner) =>
             partner.profile_id === profile.id ||
@@ -52,8 +52,8 @@ export async function GET(request: Request) {
     const applications: PartnerApplication[] = await Promise.all(
       relevantProfiles.map(async (profile) => {
         const fleetPartner =
-          unverifiedPartners.find((partner) => partner.profile_id === profile.id) ??
-          unverifiedPartners.find(
+          allPartners.find((partner) => partner.profile_id === profile.id) ??
+          allPartners.find(
             (partner) =>
               profile.email && partner.email.toLowerCase() === profile.email.toLowerCase(),
           ) ??

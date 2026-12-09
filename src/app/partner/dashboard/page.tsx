@@ -496,7 +496,7 @@ export default function PartnerDashboardPage() {
     }
   }
 
-  async function handleDisputeReply(disputeId: string) {
+  async function handleDisputeReply(disputeId: string, uploadTimestamp: number) {
     if (!accessToken || !data) return;
     const message = (replyTextByDispute[disputeId] ?? "").trim();
     if (!message) {
@@ -512,7 +512,7 @@ export default function PartnerDashboardPage() {
       const file = replyFileByDispute[disputeId];
       if (file) {
         const ext = file.name.split(".").pop() ?? "jpg";
-        const path = `${data.profile.id}/dispute-${disputeId}-${Date.now()}.${ext}`;
+        const path = `${data.profile.id}/dispute-${disputeId}-${uploadTimestamp}.${ext}`;
         const { error: uploadError } = await supabase.storage
           .from("vehicle-images")
           .upload(path, file, { upsert: false });
@@ -1308,7 +1308,7 @@ export default function PartnerDashboardPage() {
                       <button
                         type="button"
                         disabled={replyingDisputeId === dispute.id}
-                        onClick={() => void handleDisputeReply(dispute.id)}
+                        onClick={() => void handleDisputeReply(dispute.id, Date.now())}
                         className="rounded-lg bg-[#0F172A] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                       >
                         {replyingDisputeId === dispute.id ? "Sending..." : "Send Reply"}

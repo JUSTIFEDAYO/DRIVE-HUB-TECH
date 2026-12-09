@@ -137,6 +137,9 @@ export async function PATCH(request: Request) {
       if (!booking || booking.payment_status !== "paid") {
         return NextResponse.json({ error: "Only paid bookings can be refunded." }, { status: 409 });
       }
+      if (!Number.isSafeInteger(booking.total_kobo) || booking.total_kobo <= 0) {
+        return NextResponse.json({ error: "The booking has no valid amount to refund." }, { status: 409 });
+      }
 
       const reference = booking.paystack_reference || booking.booking_reference;
       const secret = process.env.PAYSTACK_SECRET_KEY;
@@ -162,12 +165,14 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: detail }, { status: 502 });
       }
 
-      const { error: paymentUpdateError } = await auth.admin
+      const { data: updatedBooking, error: paymentUpdateError } = await auth.admin
         .from("bookings")
         .update({ payment_status: "refunded" })
         .eq("id", booking.id)
-        .eq("payment_status", "paid");
-      if (paymentUpdateError) {
+        .eq("payment_status", "paid")
+        .select("id")
+        .maybeSingle();
+      if (paymentUpdateError || !updatedBooking) {
         return NextResponse.json(
           { error: "Paystack accepted the refund, but the booking payment status could not be updated. Reconcile this refund before retrying." },
           { status: 500 },
@@ -231,12 +236,14 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: "Partner wallet changed during resolution. Reload and retry." }, { status: 409 });
       }
 
-      const { error: disputeUpdateError } = await auth.admin
+      const { data: updatedDispute, error: disputeUpdateError } = await auth.admin
         .from("disputes")
         .update({ status: "resolved_release", resolution_note: resolutionNote })
         .eq("id", dispute.id)
-        .in("status", ["open", "under_review"]);
-      if (disputeUpdateError) {
+        .in("status", ["open", "under_review"])
+        .select("id")
+        .maybeSingle();
+      if (disputeUpdateError || !updatedDispute) {
         const { data: rolledBack } = await auth.admin
           .from("partner_wallets")
           .update({
