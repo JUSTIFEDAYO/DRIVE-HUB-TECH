@@ -1,0 +1,593 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
+import type {
+  DisputeMessageRow,
+  DisputeRow,
+  FleetPartnerRow,
+  ProfileRole,
+  VehicleRow,
+  WithdrawalRow,
+} from "@/types/database";
+
+type Tab = "partners" | "vehicles" | "users" | "disputes" | "withdrawals";
+type PartnerApplication = {
+  profile: {
+    id: string;
+    email: string | null;
+    role: ProfileRole;
+    verification_status: string;
+    kyc_doc_url: string | null;
+    business_name: string | null;
+    rejection_reason: string | null;
+    created_at: string;
+  } | null;
+  fleetPartner: FleetPartnerRow | null;
+  kycSignedUrl: string | null;
+};
+type VehicleQueueItem = VehicleRow & { imageUrls: string[] };
+type DirectoryProfile = {
+  id: string;
+  email: string | null;
+  role: ProfileRole;
+  verification_status: string;
+  business_name: string | null;
+  is_suspended: boolean;
+  rejection_reason: string | null;
+  created_at: string;
+};
+type DisputeMessageView = DisputeMessageRow & { evidenceSignedUrl: string | null };
+type DisputeQueueItem = DisputeRow & {
+  booking: {
+    id: string;
+    booking_reference: string;
+    customer_name: string;
+    customer_email: string;
+    total_kobo: number;
+    payment_status: string;
+  } | null;
+  openedBy: { id: string; email: string | null; role: ProfileRole; business_name: string | null } | null;
+  againstUser: { id: string; email: string | null; role: ProfileRole; business_name: string | null } | null;
+  messages: DisputeMessageView[];
+};
+type WithdrawalQueueItem = WithdrawalRow & {
+  partner: { id: string; email: string | null; business_name: string | null; role: ProfileRole } | null;
+};
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "partners", label: "Partner verification" },
+  { id: "vehicles", label: "Vehicle verification" },
+  { id: "users", label: "Users & partners" },
+  { id: "disputes", label: "Disputes" },
+  { id: "withdrawals", label: "Withdrawals" },
+];
+
+function formatKobo(amount: number) {
+  return `₦${(amount / 100).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
+}
+
+function formatNaira(amount: number) {
+  return `₦${amount.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
+}
+
+function statusClass(status: string) {
+  if (["verified", "paid", "resolved_release", "resolved_refund", "approved"].includes(status)) {
+    return "bg-emerald-50 text-emerald-700 ring-emerald-200";
+  }
+  if (["rejected", "failed", "suspended"].includes(status)) {
+    return "bg-rose-50 text-rose-700 ring-rose-200";
+  }
+  return "bg-amber-50 text-amber-800 ring-amber-200";
+}
+
+export default function AdminDashboardClient() {
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<Tab>("partners");
+  const [payload, setPayload] = useState<Record<string, unknown>>({});
+  const [loading, setLoading] = useState(true);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [refresh, setRefresh] = useState(0);
+  const [search, setSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState("all");
+
+  const apiRequest = useCallback(async (path: string, init?: RequestInit) => {
+    const supabase = createAuthBrowserClient();
+    const {
+      data: { session },
+      error: sessionError,
+    } = await supabase.auth.getSession();
+    if (sessionError) throw new Error(sessionError.message);
+    if (!session?.access_token) {
+      router.replace("/admin/login?next=%2Fadmin%2Fdashboard");
+      throw new Error("Please sign in with an administrator account.");
+    }
+
+    const headers = new Headers(init?.headers);
+    headers.set("Authorization", `Bearer ${session.access_token}`);
+    if (init?.body) headers.set("Content-Type", "application/json");
+    const response = await fetch(path, { ...init, headers, cache: "no-store" });
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const message =
+        typeof body === "object" &&
+        body !== null &&
+        "error" in body &&
+        typeof body.error === "string"
+          ? body.error
+          : `Request failed (${response.status}).`;
+      throw new Error(message);
+    }
+    return body as Record<string, unknown>;
+  }, [router]);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError("");
+      try {
+        const result = await apiRequest(`/api/admin/${activeTab}`);
+        if (active) setPayload(result);
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : "Could not load admin data.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, apiRequest, refresh]);
+
+  const runAction = useCallback(async (path: string, body: Record<string, unknown>, message: string) => {
+    setActionBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await apiRequest(path, { method: "PATCH", body: JSON.stringify(body) });
+      setNotice(message);
+      setRefresh((value) => value + 1);
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "The action could not be completed.");
+    } finally {
+      setActionBusy(false);
+    }
+  }, [apiRequest]);
+
+  async function signOut() {
+    const { error: signOutError } = await createAuthBrowserClient().auth.signOut();
+    if (signOutError) setError(`Could not sign out: ${signOutError.message}`);
+    else router.replace("/admin/login");
+  }
+
+  const profiles = (payload.profiles as DirectoryProfile[] | undefined) ?? [];
+  const filteredProfiles = useMemo(() => {
+    const normalized = search.trim().toLowerCase();
+    return profiles.filter((profile) => {
+      const matchesRole = roleFilter === "all" || profile.role === roleFilter;
+      const haystack = `${profile.email ?? ""} ${profile.business_name ?? ""} ${profile.id}`.toLowerCase();
+      return matchesRole && (!normalized || haystack.includes(normalized));
+    });
+  }, [profiles, roleFilter, search]);
+
+  return (
+    <main className="min-h-screen overflow-x-hidden bg-slate-50 px-3 py-6 sm:px-6 sm:py-10 lg:px-8">
+      <div className="mx-auto max-w-7xl">
+        <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-sm font-bold uppercase tracking-[0.18em] text-amber-600">DriveHub operations</p>
+            <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">Admin control center</h1>
+            <p className="mt-2 text-sm text-slate-600">Review partners and vehicles, manage accounts, arbitrate disputes, and process withdrawals.</p>
+          </div>
+          <button onClick={() => void signOut()} className="shrink-0 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-white">
+            Sign out
+          </button>
+        </header>
+
+        <nav aria-label="Admin sections" className="-mx-3 mb-6 flex gap-2 overflow-x-auto px-3 pb-2 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => { setActiveTab(tab.id); setError(""); setNotice(""); }}
+              aria-current={activeTab === tab.id ? "page" : undefined}
+              className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
+                activeTab === tab.id
+                  ? "bg-slate-900 text-white"
+                  : "border border-slate-200 bg-white text-slate-700 hover:border-slate-400"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </nav>
+
+        {error && <div role="alert" className="mb-4 break-words rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</div>}
+        {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
+        {loading ? (
+          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-600">Loading {TABS.find((tab) => tab.id === activeTab)?.label.toLowerCase()}…</div>
+        ) : (
+          <div className="space-y-4">
+            {activeTab === "partners" && (
+              <PartnerQueue
+                applications={(payload.applications as PartnerApplication[] | undefined) ?? []}
+                busy={actionBusy}
+                onAction={(body) => runAction("/api/admin/partners", body, "Partner application updated.")}
+              />
+            )}
+            {activeTab === "vehicles" && (
+              <VehicleQueue
+                vehicles={(payload.vehicles as VehicleQueueItem[] | undefined) ?? []}
+                busy={actionBusy}
+                onAction={(body) => runAction("/api/admin/vehicles", body, "Vehicle verification updated.")}
+              />
+            )}
+            {activeTab === "users" && (
+              <>
+                <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_auto]">
+                  <label className="text-sm font-semibold text-slate-700">
+                    Search accounts
+                    <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Email, business name, or profile ID" className="mt-1 w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 font-normal outline-none focus:border-amber-500" />
+                  </label>
+                  <label className="text-sm font-semibold text-slate-700">
+                    Role
+                    <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-normal">
+                      <option value="all">All roles</option>
+                      <option value="user">Customer</option>
+                      <option value="partner">Partner</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </label>
+                </div>
+                <UserDirectory
+                  profiles={filteredProfiles}
+                  busy={actionBusy}
+                  onAction={(body) => runAction("/api/admin/users", body, "Account suspension updated.")}
+                />
+              </>
+            )}
+            {activeTab === "disputes" && (
+              <DisputeQueue
+                disputes={(payload.disputes as DisputeQueueItem[] | undefined) ?? []}
+                busy={actionBusy}
+                onAction={(body) => runAction("/api/admin/disputes", body, "Dispute resolved.")}
+              />
+            )}
+            {activeTab === "withdrawals" && (
+              <WithdrawalQueue
+                withdrawals={(payload.withdrawals as WithdrawalQueueItem[] | undefined) ?? []}
+                busy={actionBusy}
+                onAction={(body) => runAction("/api/admin/withdrawals", body, "Withdrawal status updated.")}
+              />
+            )}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function EmptyState({ children }: { children: string }) {
+  return <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">{children}</div>;
+}
+
+function PartnerQueue({
+  applications,
+  busy,
+  onAction,
+}: {
+  applications: PartnerApplication[];
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  if (!applications.length) return <EmptyState>No pending partner applications.</EmptyState>;
+  return applications.map((application) => (
+    <PartnerApplicationCard key={application.profile?.id ?? application.fleetPartner?.id} application={application} busy={busy} onAction={onAction} />
+  ));
+}
+
+function PartnerApplicationCard({
+  application,
+  busy,
+  onAction,
+}: {
+  application: PartnerApplication;
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [reason, setReason] = useState("");
+  const [companyName, setCompanyName] = useState(application.fleetPartner?.company_name ?? application.profile?.business_name ?? "");
+  const [contactName, setContactName] = useState(application.fleetPartner?.contact_name ?? "");
+  const [phone, setPhone] = useState(application.fleetPartner?.phone ?? "");
+  const [city, setCity] = useState(application.fleetPartner?.city ?? "Akure");
+  const profileId = application.profile?.id;
+
+  return (
+    <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="break-words text-lg font-bold text-slate-900">{application.fleetPartner?.company_name ?? application.profile?.business_name ?? "Partner application"}</h2>
+          <p className="mt-1 break-all text-sm text-slate-600">{application.profile?.email ?? application.fleetPartner?.email ?? "No matching account email"}</p>
+          <p className="mt-1 text-xs text-slate-500">Submitted {new Date(application.fleetPartner?.created_at ?? application.profile?.created_at ?? Date.now()).toLocaleDateString()}</p>
+        </div>
+        <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ring-1 ${statusClass(application.profile?.verification_status ?? "pending")}`}>
+          {application.profile?.verification_status ?? "unlinked"}
+        </span>
+      </div>
+
+      <div className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        <Info label="Contact" value={application.fleetPartner?.contact_name ?? "Not provided"} />
+        <Info label="Phone" value={application.fleetPartner?.phone ?? "Not provided"} />
+        <Info label="Operating city" value={application.fleetPartner?.city ?? "Not provided"} />
+      </div>
+      {application.profile?.rejection_reason && <p className="mt-3 text-sm text-rose-700">Previous note: {application.profile.rejection_reason}</p>}
+      {application.kycSignedUrl ? (
+        <a href={application.kycSignedUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex break-all font-semibold text-amber-700 underline">Open KYC document</a>
+      ) : application.profile?.kyc_doc_url ? (
+        <p className="mt-4 text-sm text-amber-800">KYC document is recorded, but a signed preview could not be generated.</p>
+      ) : (
+        <p className="mt-4 text-sm text-slate-500">No KYC document on file.</p>
+      )}
+
+      {profileId ? (
+        <>
+          {!application.fleetPartner && (
+            <div className="mt-5 grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
+              <label className="text-xs font-semibold text-slate-700">Company name<input value={companyName} onChange={(event) => setCompanyName(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" /></label>
+              <label className="text-xs font-semibold text-slate-700">Contact name<input value={contactName} onChange={(event) => setContactName(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" /></label>
+              <label className="text-xs font-semibold text-slate-700">Phone<input value={phone} onChange={(event) => setPhone(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" /></label>
+              <label className="text-xs font-semibold text-slate-700">City<select value={city} onChange={(event) => setCity(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal"><option>Akure</option><option>Ondo City</option></select></label>
+            </div>
+          )}
+          <div className="mt-5 flex flex-wrap items-end gap-3">
+            <button
+              disabled={busy}
+              onClick={() => void onAction({ action: "approve", profileId, companyName, contactName, phone, city })}
+              className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+            >
+              Approve partner
+            </button>
+            <label className="min-w-[220px] flex-1 text-xs font-semibold text-slate-700">
+              Required rejection reason
+              <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+            </label>
+            <button
+              disabled={busy || reason.trim().length < 5}
+              onClick={() => void onAction({ action: "reject", profileId, rejectionReason: reason })}
+              className="rounded-xl border border-rose-300 px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-50"
+            >
+              Reject
+            </button>
+          </div>
+        </>
+      ) : (
+        <p className="mt-5 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">This application has no matching user profile. Link a profile before approving it.</p>
+      )}
+    </article>
+  );
+}
+
+function VehicleQueue({
+  vehicles,
+  busy,
+  onAction,
+}: {
+  vehicles: VehicleQueueItem[];
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  if (!vehicles.length) return <EmptyState>No vehicles are waiting for verification.</EmptyState>;
+  return vehicles.map((vehicle) => (
+    <VehicleCard key={vehicle.id} vehicle={vehicle} busy={busy} onAction={onAction} />
+  ));
+}
+
+function VehicleCard({
+  vehicle,
+  busy,
+  onAction,
+}: {
+  vehicle: VehicleQueueItem;
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h2 className="text-lg font-bold text-slate-900">{vehicle.name}</h2><p className="mt-1 break-all text-sm text-slate-600">{vehicle.plate_number}</p></div>
+        <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800 ring-1 ring-amber-200">Pending verification</span>
+      </div>
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Info label="Category" value={vehicle.category.replaceAll("_", " ")} />
+        <Info label="Transmission" value={vehicle.transmission ?? "Not specified"} />
+        <Info label="Location" value={vehicle.location ?? vehicle.home_zone.replaceAll("_", " ")} />
+        <Info label="Partner ID" value={vehicle.partner_id} />
+        <Info label="Daily rate" value={formatKobo(vehicle.daily_rate_kobo)} />
+        <Info label="Chauffeur rate" value={formatNaira(vehicle.chauffeur_daily_rate)} />
+        <Info label="Caution deposit" value={formatNaira(vehicle.caution_deposit)} />
+        <Info label="Allowed services" value={vehicle.allowed_tiers.map((tier) => tier.replaceAll("_", " ")).join(", ")} />
+      </div>
+      {vehicle.rejection_reason && <p className="mt-3 text-sm text-rose-700">Previous rejection: {vehicle.rejection_reason}</p>}
+      {vehicle.imageUrls.length > 0 ? (
+        <div className="mt-4 flex flex-wrap gap-3">
+          {vehicle.imageUrls.map((url, index) => (
+            <a key={`${url}-${index}`} href={url} target="_blank" rel="noreferrer" aria-label={`Open vehicle photo ${index + 1}`} className="flex h-24 w-32 items-end rounded-xl bg-slate-200 bg-cover bg-center p-2 text-xs font-bold text-white shadow-inner" style={{ backgroundImage: `linear-gradient(0deg,rgba(15,23,42,.65),transparent 60%),url("${url}")` }}>
+              Photo {index + 1}
+            </a>
+          ))}
+        </div>
+      ) : <p className="mt-4 text-sm text-slate-500">No photos provided.</p>}
+      <div className="mt-5 flex flex-wrap items-end gap-3">
+        <button disabled={busy} onClick={() => void onAction({ action: "approve", vehicleId: vehicle.id })} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Approve vehicle</button>
+        <label className="min-w-[220px] flex-1 text-xs font-semibold text-slate-700">Required rejection reason<input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" /></label>
+        <button disabled={busy || reason.trim().length < 5} onClick={() => void onAction({ action: "reject", vehicleId: vehicle.id, rejectionReason: reason })} className="rounded-xl border border-rose-300 px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-50">Reject</button>
+      </div>
+    </article>
+  );
+}
+
+function UserDirectory({
+  profiles,
+  busy,
+  onAction,
+}: {
+  profiles: DirectoryProfile[];
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  if (!profiles.length) return <EmptyState>No matching accounts.</EmptyState>;
+  return profiles.map((profile) => (
+    <article key={profile.id} className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="break-all font-bold text-slate-900">{profile.email ?? "No email address"}</p>
+        <p className="mt-1 break-all font-mono text-xs text-slate-500">{profile.id}</p>
+        {profile.business_name && <p className="mt-1 text-sm text-slate-700">{profile.business_name}</p>}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <span className={`rounded-full px-3 py-1 text-xs font-bold ring-1 ${statusClass(profile.role)}`}>{profile.role}</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-bold ring-1 ${statusClass(profile.verification_status)}`}>{profile.verification_status}</span>
+          {profile.is_suspended && <span className={`rounded-full px-3 py-1 text-xs font-bold ring-1 ${statusClass("suspended")}`}>Suspended</span>}
+        </div>
+      </div>
+      <button disabled={busy || profile.role === "admin"} onClick={() => void onAction({ profileId: profile.id, isSuspended: !profile.is_suspended })} className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50 ${profile.is_suspended ? "border border-emerald-300 text-emerald-700" : "border border-rose-300 text-rose-700"}`}>
+        {profile.role === "admin" ? "Admin account" : profile.is_suspended ? "Restore account" : "Suspend account"}
+      </button>
+    </article>
+  ));
+}
+
+function DisputeQueue({
+  disputes,
+  busy,
+  onAction,
+}: {
+  disputes: DisputeQueueItem[];
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  if (!disputes.length) return <EmptyState>No disputes have been opened.</EmptyState>;
+  return disputes.map((dispute) => (
+    <DisputeCard key={dispute.id} dispute={dispute} busy={busy} onAction={onAction} />
+  ));
+}
+
+function DisputeCard({
+  dispute,
+  busy,
+  onAction,
+}: {
+  dispute: DisputeQueueItem;
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [note, setNote] = useState("");
+  const isResolved = dispute.status === "resolved_refund" || dispute.status === "resolved_release";
+  return (
+    <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="font-bold text-slate-900">{dispute.booking?.booking_reference ?? "Booking details unavailable"}</h2>
+          <p className="mt-1 break-all text-xs text-slate-500">Dispute ID: {dispute.id}</p>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-xs font-bold ring-1 ${statusClass(dispute.status)}`}>{dispute.status.replaceAll("_", " ")}</span>
+      </div>
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <Info label="Customer" value={`${dispute.booking?.customer_name ?? "Unknown"} · ${dispute.booking?.customer_email ?? "—"}`} />
+        <Info label="Opened by" value={dispute.openedBy?.email ?? dispute.opened_by} />
+        <Info label="Other party" value={dispute.againstUser?.email ?? dispute.against_user_id} />
+        <Info label="Booking total" value={dispute.booking ? formatKobo(dispute.booking.total_kobo) : "—"} />
+        <Info label="Payment status" value={dispute.booking?.payment_status ?? "—"} />
+        <Info label="Opened" value={new Date(dispute.created_at).toLocaleString()} />
+      </div>
+      <div className="mt-4 rounded-xl bg-slate-50 p-4">
+        <p className="text-xs font-bold uppercase tracking-wide text-slate-500">Customer issue</p>
+        <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-800">{dispute.reason}</p>
+      </div>
+      <div className="mt-4 space-y-3">
+        <h3 className="font-bold text-slate-900">Conversation ({dispute.messages.length})</h3>
+        {dispute.messages.map((message) => (
+          <div key={message.id} className="rounded-xl border border-slate-100 p-3">
+            <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{message.message}</p>
+            {message.evidenceSignedUrl && <a href={message.evidenceSignedUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-sm font-semibold text-amber-700 underline">View evidence</a>}
+            <p className="mt-2 break-all text-xs text-slate-500">{message.sender_id} · {new Date(message.created_at).toLocaleString()}</p>
+          </div>
+        ))}
+      </div>
+      {dispute.resolution_note && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">Resolution: {dispute.resolution_note}</p>}
+      {!isResolved && (
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <label className="block text-sm font-semibold text-slate-800">
+            Resolution note
+            <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={2} maxLength={1000} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal outline-none focus:border-amber-500" placeholder="Document the decision and supporting details" />
+          </label>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button disabled={busy || note.trim().length < 5} onClick={() => void onAction({ disputeId: dispute.id, resolution: "resolved_refund", resolutionNote: note })} className="rounded-xl border border-amber-300 px-4 py-2.5 text-sm font-bold text-amber-800 disabled:opacity-50">Refund user</button>
+            <button disabled={busy || note.trim().length < 5} onClick={() => void onAction({ disputeId: dispute.id, resolution: "resolved_release", resolutionNote: note })} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Release funds to partner</button>
+          </div>
+          <p className="mt-2 text-xs leading-5 text-slate-500">Refund requests are sent to Paystack. Partner releases move the booking&apos;s gross total (kobo converted to naira) from pending to available wallet balance.</p>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function WithdrawalQueue({
+  withdrawals,
+  busy,
+  onAction,
+}: {
+  withdrawals: WithdrawalQueueItem[];
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  if (!withdrawals.length) return <EmptyState>No withdrawal requests have been submitted.</EmptyState>;
+  return withdrawals.map((withdrawal) => (
+    <WithdrawalCard key={withdrawal.id} withdrawal={withdrawal} busy={busy} onAction={onAction} />
+  ));
+}
+
+function WithdrawalCard({
+  withdrawal,
+  busy,
+  onAction,
+}: {
+  withdrawal: WithdrawalQueueItem;
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [note, setNote] = useState(withdrawal.admin_note ?? "");
+  const [transferReference, setTransferReference] = useState(withdrawal.paystack_transfer_ref ?? "");
+  return (
+    <article className="flex min-w-0 flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold text-slate-900">{formatNaira(withdrawal.amount)}</h2>
+          <p className="mt-1 break-all text-sm text-slate-600">{withdrawal.partner?.business_name ?? withdrawal.partner?.email ?? withdrawal.partner_id}</p>
+          <p className="mt-1 break-all text-xs text-slate-500">Request {withdrawal.id} · {new Date(withdrawal.created_at).toLocaleString()}</p>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-xs font-bold ring-1 ${statusClass(withdrawal.status)}`}>{withdrawal.status}</span>
+      </div>
+      {withdrawal.admin_note && <p className="rounded-xl bg-slate-50 p-3 text-sm text-slate-700">Admin note: {withdrawal.admin_note}</p>}
+      {withdrawal.paystack_transfer_ref && <p className="break-all text-sm text-slate-600">Transfer reference: {withdrawal.paystack_transfer_ref}</p>}
+      {(withdrawal.status === "pending" || withdrawal.status === "approved") && (
+        <div className="grid grid-cols-1 gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-2">
+          <label className="text-xs font-semibold text-slate-700">Admin note / rejection reason<input value={note} onChange={(event) => setNote(event.target.value)} maxLength={500} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal" /></label>
+          {withdrawal.status === "approved" && <label className="text-xs font-semibold text-slate-700">Transfer reference<input value={transferReference} onChange={(event) => setTransferReference(event.target.value)} maxLength={150} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal" /></label>}
+          <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
+            {withdrawal.status === "pending" && <button disabled={busy} onClick={() => void onAction({ withdrawalId: withdrawal.id, status: "approved", adminNote: note })} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Approve</button>}
+            {withdrawal.status === "approved" && <button disabled={busy} onClick={() => void onAction({ withdrawalId: withdrawal.id, status: "paid", transferReference, adminNote: note })} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Mark paid</button>}
+            <button disabled={busy || note.trim().length < 5} onClick={() => void onAction({ withdrawalId: withdrawal.id, status: "rejected", adminNote: note })} className="rounded-xl border border-rose-300 px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-50">Reject</button>
+          </div>
+        </div>
+      )}
+    </article>
+  );
+}
+
+function Info({ label, value }: { label: string; value: string }) {
+  return <div className="min-w-0"><p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p><p className="mt-1 break-words text-sm font-medium text-slate-800">{value}</p></div>;
+}
