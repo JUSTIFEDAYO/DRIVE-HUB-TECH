@@ -12,7 +12,7 @@ import type {
   WithdrawalRow,
 } from "@/types/database";
 
-type Tab = "partners" | "vehicles" | "users" | "disputes" | "withdrawals";
+type Tab = "partners" | "customer-kyc" | "vehicles" | "users" | "disputes" | "withdrawals";
 type PartnerApplication = {
   profile: {
     id: string;
@@ -38,6 +38,18 @@ type DirectoryProfile = {
   rejection_reason: string | null;
   created_at: string;
 };
+type CustomerKycApplicant = {
+  profile: {
+    id: string;
+    email: string | null;
+    role: "user";
+    verification_status: string;
+    kyc_doc_url: string | null;
+    rejection_reason: string | null;
+    created_at: string;
+  };
+  documentUrl: string | null;
+};
 type DisputeMessageView = DisputeMessageRow & { evidenceSignedUrl: string | null };
 type DisputeQueueItem = DisputeRow & {
   booking: {
@@ -58,6 +70,7 @@ type WithdrawalQueueItem = WithdrawalRow & {
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "partners", label: "Partner verification" },
+  { id: "customer-kyc", label: "Driver license KYC" },
   { id: "vehicles", label: "Vehicle verification" },
   { id: "users", label: "Users & partners" },
   { id: "disputes", label: "Disputes" },
@@ -185,7 +198,7 @@ export default function AdminDashboardClient() {
           <div className="min-w-0">
             <p className="text-sm font-bold uppercase tracking-[0.18em] text-amber-600">DriveHub operations</p>
             <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">Admin control center</h1>
-            <p className="mt-2 text-sm text-slate-600">Review partners and vehicles, manage accounts, arbitrate disputes, and process withdrawals.</p>
+            <p className="mt-2 text-sm text-slate-600">Review partner and customer verification separately, manage accounts, arbitrate disputes, and process withdrawals.</p>
           </div>
           <button onClick={() => void signOut()} className="shrink-0 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-white">
             Sign out
@@ -220,6 +233,13 @@ export default function AdminDashboardClient() {
                 applications={(payload.applications as PartnerApplication[] | undefined) ?? []}
                 busy={actionBusy}
                 onAction={(body) => runAction("/api/admin/partners", body, "Partner application updated.")}
+              />
+            )}
+            {activeTab === "customer-kyc" && (
+              <CustomerKycQueue
+                applicants={(payload.applicants as CustomerKycApplicant[] | undefined) ?? []}
+                busy={actionBusy}
+                onAction={(body) => runAction("/api/admin/customer-kyc", body, "Customer license review updated.")}
               />
             )}
             {activeTab === "vehicles" && (
@@ -291,6 +311,91 @@ function PartnerQueue({
   return applications.map((application) => (
     <PartnerApplicationCard key={application.profile?.id ?? application.fleetPartner?.id} application={application} busy={busy} onAction={onAction} />
   ));
+}
+
+function CustomerKycQueue({
+  applicants,
+  busy,
+  onAction,
+}: {
+  applicants: CustomerKycApplicant[];
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  if (!applicants.length) return <EmptyState>No customer driver&apos;s licenses are waiting for review.</EmptyState>;
+
+  return applicants.map(({ profile, documentUrl }) => (
+    <CustomerKycCard
+      key={profile.id}
+      profile={profile}
+      documentUrl={documentUrl}
+      busy={busy}
+      onAction={onAction}
+    />
+  ));
+}
+
+function CustomerKycCard({
+  profile,
+  documentUrl,
+  busy,
+  onAction,
+}: {
+  profile: CustomerKycApplicant["profile"];
+  documentUrl: string | null;
+  busy: boolean;
+  onAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [reason, setReason] = useState("");
+
+  return (
+    <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="break-all text-lg font-bold text-slate-900">{profile.email ?? "Customer account"}</h2>
+          <p className="mt-1 break-all font-mono text-xs text-slate-500">{profile.id}</p>
+          <p className="mt-2 text-sm text-slate-600">
+            Uploaded {new Date(profile.created_at).toLocaleDateString()} · account role remains <strong>user</strong>
+          </p>
+        </div>
+        <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ring-1 ${statusClass(profile.verification_status)}`}>
+          {profile.verification_status}
+        </span>
+      </div>
+
+      {documentUrl ? (
+        <a href={documentUrl} target="_blank" rel="noreferrer" className="mt-4 inline-flex break-all font-semibold text-amber-700 underline">
+          View driver&apos;s license
+        </a>
+      ) : (
+        <p className="mt-4 text-sm text-rose-700">The document is recorded, but a secure preview could not be generated.</p>
+      )}
+
+      {profile.rejection_reason && <p className="mt-3 text-sm text-rose-700">Previous review: {profile.rejection_reason}</p>}
+
+      <div className="mt-5 flex flex-wrap items-end gap-3">
+        <button
+          disabled={busy}
+          onClick={() => void onAction({ profileId: profile.id, action: "approve" })}
+          className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+        >
+          Approve license
+        </button>
+        <label className="min-w-[220px] flex-1 text-xs font-semibold text-slate-700">
+          Rejection reason
+          <input value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+        </label>
+        <button
+          disabled={busy || reason.trim().length < 5}
+          onClick={() => void onAction({ profileId: profile.id, action: "reject", rejectionReason: reason })}
+          className="rounded-xl border border-rose-300 px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-50"
+        >
+          Reject
+        </button>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-slate-500">This review only updates the customer&apos;s verification status; it never grants partner access.</p>
+    </article>
+  );
 }
 
 function PartnerApplicationCard({

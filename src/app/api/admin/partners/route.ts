@@ -38,14 +38,14 @@ export async function GET(request: Request) {
     const allPartners = (partnersResult.data ?? []) as FleetPartnerRow[];
     const unverifiedPartners = allPartners.filter((partner) => !partner.is_verified);
     const relevantProfiles = profiles.filter((profile) => {
-      const hasApplication =
-        profile.verification_status === "pending" ||
-        (profile.verification_status !== "verified" && Boolean(profile.business_name)) ||
-        unverifiedPartners.some(
-          (partner) =>
-            partner.profile_id === profile.id ||
-            (profile.email && partner.email.toLowerCase() === profile.email.toLowerCase()),
-        );
+      const hasFleetApplication = unverifiedPartners.some(
+        (partner) =>
+          partner.profile_id === profile.id ||
+          (profile.email && partner.email.toLowerCase() === profile.email.toLowerCase()),
+      );
+      const hasPartnerProfile =
+        profile.verification_status !== "verified" && Boolean(profile.business_name?.trim());
+      const hasApplication = hasFleetApplication || hasPartnerProfile;
       return profile.role !== "admin" && hasApplication;
     });
 
@@ -149,6 +149,13 @@ export async function PATCH(request: Request) {
         return NextResponse.json({ error: "Could not load the fleet partner application." }, { status: 500 });
       }
       application = data as FleetPartnerRow | null;
+    }
+
+    if (!application && !profile.business_name?.trim()) {
+      return NextResponse.json(
+        { error: "Only profiles with a partner application or business name can be processed in the partner queue." },
+        { status: 409 },
+      );
     }
 
     if (action === "reject") {

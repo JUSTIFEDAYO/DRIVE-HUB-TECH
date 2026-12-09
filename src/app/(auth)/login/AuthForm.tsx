@@ -50,10 +50,13 @@ export function AuthForm({
         const contactName = String(formData.get("contactName") ?? "").trim();
         const phone = String(formData.get("phone") ?? "").trim();
         const city = String(formData.get("city") ?? "");
+        const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim() || window.location.origin;
+        const emailRedirectTo = `${siteUrl.replace(/\/+$/, "")}/login`;
         const { data, error: signupError } = await supabase.auth.signUp({
           email,
           password,
           options: {
+            emailRedirectTo,
             data: {
               requested_role: accountType,
               ...(accountType === "partner" ? { business_name: companyName } : {}),
