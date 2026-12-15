@@ -19,6 +19,8 @@ export type ProfileRole = "user" | "partner" | "admin";
 export type VerificationStatus = "unverified" | "pending" | "verified" | "rejected";
 export type WithdrawalStatus = "pending" | "approved" | "paid" | "rejected";
 export type DisputeStatus = "open" | "under_review" | "resolved_refund" | "resolved_release";
+export type DepositStatus = "held" | "released" | "forfeited";
+export type PromoDiscountType = "percentage" | "fixed_ngn";
 
 export type Json =
   | string
@@ -72,6 +74,8 @@ export type VehicleRow = Record<string, unknown> & {
   image_url: string | null;
   caution_deposit: number;
   chauffeur_daily_rate: number;
+  chauffeur_available: boolean;
+  chauffeur_daily_fee: number;
   transmission: string | null;
   location: string | null;
   images: string[];
@@ -102,6 +106,11 @@ export type BookingRow = Record<string, unknown> & {
   payment_status: PaymentStatus;
   paystack_reference: string | null;
   paid_at: string | null;
+  commission_rate: number;
+  commission_amount: number;
+  partner_net_amount: number;
+  deposit_status: DepositStatus;
+  deposit_release_at: string | null;
   created_at: string;
 }
 
@@ -167,6 +176,47 @@ export type DisputeMessageRow = Record<string, unknown> & {
   created_at: string;
 };
 
+export type VehicleBlackoutDateRow = Record<string, unknown> & {
+  id: string;
+  vehicle_id: string;
+  start_date: string;
+  end_date: string;
+  reason: string | null;
+  created_at: string;
+};
+
+export type PromoCodeRow = Record<string, unknown> & {
+  id: string;
+  code: string;
+  discount_type: PromoDiscountType;
+  discount_value: number;
+  max_uses: number | null;
+  used_count: number;
+  expires_at: string | null;
+  is_active: boolean;
+  created_at: string;
+};
+
+export type ReviewRow = Record<string, unknown> & {
+  id: string;
+  booking_id: string;
+  vehicle_id: string;
+  customer_id: string | null;
+  rating: number;
+  comment: string | null;
+  created_at: string;
+};
+
+export type AdminAuditLogRow = Record<string, unknown> & {
+  id: string;
+  admin_id: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  details: Json;
+  created_at: string;
+};
+
 export interface Database {
   public: {
     Tables: {
@@ -215,6 +265,19 @@ export interface Database {
       webhook_events: TableDefinition<
         WebhookEventRow,
         "event_id" | "event_type" | "payload"
+      >;
+      vehicle_blackout_dates: TableDefinition<
+        VehicleBlackoutDateRow,
+        "vehicle_id" | "start_date" | "end_date"
+      >;
+      promo_codes: TableDefinition<
+        PromoCodeRow,
+        "code" | "discount_type" | "discount_value"
+      >;
+      reviews: TableDefinition<ReviewRow, "booking_id" | "vehicle_id" | "rating">;
+      admin_audit_logs: TableDefinition<
+        AdminAuditLogRow,
+        "admin_id" | "action" | "target_type" | "target_id"
       >;
     };
     Views: Record<string, never>;
