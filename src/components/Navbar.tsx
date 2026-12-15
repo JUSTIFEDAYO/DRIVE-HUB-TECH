@@ -168,7 +168,7 @@ export function Navbar() {
         </button>
       </div>
       <a
-        href="https://wa.me/2348000000000"
+        href="https://wa.me/2349038082709"
         target="_blank"
         rel="noreferrer"
         className="fixed bottom-5 right-5 z-[60] inline-flex h-14 items-center gap-2 rounded-full bg-[#25D366] px-4 text-sm font-black text-white shadow-xl ring-4 ring-white/20 hover:bg-[#20bd5a] focus:outline-none focus:ring-4 focus:ring-[#25D366]/40"
