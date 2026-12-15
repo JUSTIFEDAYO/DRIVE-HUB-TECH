@@ -41,6 +41,14 @@ export async function GET(request: Request) {
       .order("created_at", { ascending: false });
 
     const vehicleIds = (vehiclesResult.data ?? []).map((v) => v.id);
+    const { data: blackoutDates } =
+      vehicleIds.length > 0
+        ? await admin
+            .from("vehicle_blackout_dates")
+            .select("*")
+            .in("vehicle_id", vehicleIds)
+            .order("start_date", { ascending: true })
+        : { data: [] };
     let bookingIdsForPartner: string[] = [];
     if (vehicleIds.length > 0) {
       const { data: partnerBookings } = await admin
@@ -79,6 +87,7 @@ export async function GET(request: Request) {
       profile,
       fleetPartner: fleetPartner ?? null,
       vehicles: vehiclesResult.data ?? [],
+      blackoutDates: blackoutDates ?? [],
       wallet: wallet ?? {
         partner_id: userId,
         available_balance: 0,

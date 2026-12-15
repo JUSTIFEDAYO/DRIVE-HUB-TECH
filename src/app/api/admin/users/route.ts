@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { ProfileRole } from "@/types/database";
-import { isRecord, isUuid, requireAdmin } from "@/app/api/admin/auth";
+import { isRecord, isUuid, requireAdmin, writeAdminAuditLog } from "@/app/api/admin/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -68,6 +68,10 @@ export async function PATCH(request: Request) {
 
   if (error) return NextResponse.json({ error: "Could not update account suspension." }, { status: 500 });
   if (!data) return NextResponse.json({ error: "Profile was not found." }, { status: 404 });
+
+  await writeAdminAuditLog(auth.admin, auth.userId, "account_suspension_updated", "profile", data.id, {
+    isSuspended: data.is_suspended,
+  });
 
   return NextResponse.json({ profile: data });
 }

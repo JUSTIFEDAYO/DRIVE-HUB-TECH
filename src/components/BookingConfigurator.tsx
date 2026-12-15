@@ -25,6 +25,8 @@ const zoneOptions: Array<{ value: CityZone; label: string }> = [
 
 const addonOptions: Array<{ value: AddonCode; label: string }> = [
   { value: "airport_meet_greet", label: "Airport meet and greet" },
+  { value: "airport_pickup_dropoff", label: "Airport pickup / drop-off" },
+  { value: "interstate_travel", label: "Inter-state travel" },
   { value: "extra_security_detail", label: "Extra security detail" },
   { value: "child_seat", label: "Child seat" },
   { value: "fuel_full_tank", label: "Full tank of fuel" },
@@ -53,12 +55,25 @@ export function BookingConfigurator({
   const [startDate, setStartDate] = useState(isoDate());
   const [endDate, setEndDate] = useState(isoDate(1));
   const [addons, setAddons] = useState<AddonCode[]>([]);
+  const [promoCode, setPromoCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
   const allowedVehicles = useMemo(
-    () => vehicles.filter((vehicle) => vehicle.allowed_tiers.includes(serviceTier)),
+    () => vehicles.filter((vehicle) =>
+      vehicle.allowed_tiers.includes(serviceTier) &&
+      (serviceTier !== "chauffeur" || vehicle.chauffeur_available),
+    ),
     [vehicles, serviceTier],
+  );
+
+  const chauffeurOffered = useMemo(
+    () => vehicles.some((vehicle) => vehicle.allowed_tiers.includes("chauffeur") && vehicle.chauffeur_available),
+    [vehicles],
+  );
+  const selfDriveOffered = useMemo(
+    () => vehicles.some((vehicle) => vehicle.allowed_tiers.includes("self_drive")),
+    [vehicles],
   );
 
   const selectedVehicle =
@@ -76,6 +91,10 @@ export function BookingConfigurator({
         pickupZone,
         dropoffZone,
         addons,
+        chauffeurDailyFeeKobo: Math.round(
+          Number(selectedVehicle.chauffeur_daily_fee ?? selectedVehicle.chauffeur_daily_rate ?? 0) * 100,
+        ),
+        cautionDepositKobo: Math.round(Number(selectedVehicle.caution_deposit ?? 0) * 100),
       });
     } catch {
       return null;
@@ -111,6 +130,7 @@ export function BookingConfigurator({
       startDate,
       endDate,
       addons,
+      promoCode,
     };
 
     try {
@@ -139,6 +159,10 @@ export function BookingConfigurator({
               <button
                 key={tier.value}
                 type="button"
+                disabled={
+                  (tier.value === "chauffeur" && !chauffeurOffered) ||
+                  (tier.value === "self_drive" && !selfDriveOffered)
+                }
                 onClick={() => {
                   setServiceTier(tier.value);
                   setVehicleId("");
@@ -209,6 +233,22 @@ export function BookingConfigurator({
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
+          <h2 className="text-lg font-black">Promo code</h2>
+          <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+            <label className="sr-only" htmlFor="promoCode">Promo code</label>
+            <input
+              className="field uppercase"
+              id="promoCode"
+              value={promoCode}
+              onChange={(event) => setPromoCode(event.target.value.toUpperCase())}
+              maxLength={30}
+              placeholder="Enter promo code"
+            />
+          </div>
+          <p className="mt-2 text-xs text-slate-500">The code is validated securely during checkout.</p>
+        </section>
+
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
           <h2 className="text-lg font-black">4. Customer details</h2>
           <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
@@ -246,6 +286,17 @@ export function BookingConfigurator({
               </div>
               <strong className="shrink-0 text-2xl sm:text-3xl">{formatNaira(pricing.totalKobo)}</strong>
             </div>
+            {selectedVehicle && Number(selectedVehicle.caution_deposit ?? 0) > 0 && (
+              <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-3">
+                <div className="flex justify-between gap-3 text-sm">
+                  <span className="text-slate-300">Refundable caution deposit</span>
+                  <strong>{formatNaira(Math.round(Number(selectedVehicle.caution_deposit) * 100))}</strong>
+                </div>
+                <p className="mt-2 text-xs leading-5 text-slate-400">
+                  Held separately and automatically released 24 hours after a completed trip with no open dispute.
+                </p>
+              </div>
+            )}
           </>
         ) : (
           <p className="mt-5 text-sm text-slate-300">Complete the dates and route to calculate pricing.</p>

@@ -11,6 +11,8 @@ export type CityZone =
 
 export type AddonCode =
   | 'airport_meet_greet'
+  | 'airport_pickup_dropoff'
+  | 'interstate_travel'
   | 'extra_security_detail'
   | 'child_seat'
   | 'fuel_full_tank';
@@ -23,6 +25,9 @@ export interface PricingInput {
   pickupZone: CityZone;
   dropoffZone: CityZone;
   addons: AddonCode[];
+  chauffeurDailyFeeKobo?: number;
+  promoDiscountKobo?: number;
+  cautionDepositKobo?: number;
 }
 
 export interface PricingLineItem {
@@ -40,4 +45,6 @@ export interface PricingBreakdown {
   totalKobo: number;              // exact integer sum
   totalNgn: number;               // totalKobo / 100
   lineItems: PricingLineItem[];
+  promoDiscountKobo: number;
+  cautionDepositKobo: number;
 }

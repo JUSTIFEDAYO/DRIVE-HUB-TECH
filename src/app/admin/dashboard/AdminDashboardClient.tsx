@@ -8,11 +8,43 @@ import type {
   DisputeRow,
   FleetPartnerRow,
   ProfileRole,
+  PromoCodeRow,
   VehicleRow,
   WithdrawalRow,
 } from "@/types/database";
 
-type Tab = "partners" | "customer-kyc" | "vehicles" | "users" | "disputes" | "withdrawals";
+type Tab = "overview" | "partners" | "customer-kyc" | "vehicles" | "users" | "disputes" | "withdrawals";
+type AdminOverviewData = {
+  metrics: {
+    grossBookingValueKobo: number;
+    platformCommissionEarned: number;
+    pendingPartnerPayouts: number;
+    completedBookings: number;
+    activeVehicles: number;
+  };
+  pendingCounts: {
+    partners: number;
+    customerKyc: number;
+    vehicles: number;
+    disputes: number;
+    withdrawals: number;
+  };
+  promoCodes: PromoCodeRow[];
+};
+type DepositCandidate = {
+  id: string;
+  booking_reference: string;
+  customer_name: string;
+  total_kobo: number;
+  end_date: string;
+  vehicle: { name: string; plate_number: string; caution_deposit: number } | null;
+};
+type AutomatedKycResult = {
+  verified: boolean;
+  mode: "dojah" | "prembly" | "manual_review";
+  status: "verified" | "pending_manual_review" | "failed";
+  message: string;
+};
 type PartnerApplication = {
   profile: {
     id: string;
@@ -59,6 +91,8 @@ type DisputeQueueItem = DisputeRow & {
     customer_email: string;
     total_kobo: number;
     payment_status: string;
+    commission_amount: number;
+    partner_net_amount: number;
   } | null;
   openedBy: { id: string; email: string | null; role: ProfileRole; business_name: string | null } | null;
   againstUser: { id: string; email: string | null; role: ProfileRole; business_name: string | null } | null;
@@ -69,6 +103,7 @@ type WithdrawalQueueItem = WithdrawalRow & {
 };
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: "overview", label: "Overview & Financials" },
   { id: "partners", label: "Partner verification" },
   { id: "customer-kyc", label: "Driver license KYC" },
   { id: "vehicles", label: "Vehicle verification" },
@@ -97,8 +132,11 @@ function statusClass(status: string) {
 
 export default function AdminDashboardClient() {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<Tab>("partners");
+  const [activeTab, setActiveTab] = useState<Tab>("overview");
   const [payload, setPayload] = useState<Record<string, unknown>>({});
+  const [overview, setOverview] = useState<AdminOverviewData | null>(null);
+  const [depositCandidates, setDepositCandidates] = useState<DepositCandidate[]>([]);
+  const [automatedKycResults, setAutomatedKycResults] = useState<Record<string, AutomatedKycResult>>({});
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState("");
@@ -143,8 +181,11 @@ export default function AdminDashboardClient() {
       setLoading(true);
       setError("");
       try {
-        const result = await apiRequest(`/api/admin/${activeTab}`);
-        if (active) setPayload(result);
+        const result = await apiRequest(activeTab === "overview" ? "/api/admin/overview" : `/api/admin/${activeTab}`);
+        if (active) {
+          setPayload(result);
+          if (activeTab === "overview") setOverview(result as unknown as AdminOverviewData);
+        }
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : "Could not load admin data.");
       } finally {
@@ -157,12 +198,41 @@ export default function AdminDashboardClient() {
     };
   }, [activeTab, apiRequest, refresh]);
 
-  const runAction = useCallback(async (path: string, body: Record<string, unknown>, message: string) => {
+  useEffect(() => {
+    let active = true;
+    async function refreshLiveData() {
+      try {
+        const [overviewResult, depositResult] = await Promise.all([
+          apiRequest("/api/admin/overview"),
+          apiRequest("/api/admin/deposits"),
+        ]);
+        if (active) {
+          setOverview(overviewResult as unknown as AdminOverviewData);
+          setDepositCandidates((depositResult.deposits as DepositCandidate[] | undefined) ?? []);
+        }
+      } catch {
+        // The active tab already displays request errors; polling errors are retried on the next interval.
+      }
+    }
+    void refreshLiveData();
+    const interval = window.setInterval(() => void refreshLiveData(), 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [apiRequest, refresh]);
+
+  const runAction = useCallback(async (
+    path: string,
+    body: Record<string, unknown>,
+    message: string,
+    method: "PATCH" | "POST" = "PATCH",
+  ) => {
     setActionBusy(true);
     setError("");
     setNotice("");
     try {
-      await apiRequest(path, { method: "PATCH", body: JSON.stringify(body) });
+      await apiRequest(path, { method, body: JSON.stringify(body) });
       setNotice(message);
       setRefresh((value) => value + 1);
     } catch (actionError) {
@@ -172,11 +242,26 @@ export default function AdminDashboardClient() {
     }
   }, [apiRequest]);
 
-  async function signOut() {
-    const { error: signOutError } = await createAuthBrowserClient().auth.signOut();
-    if (signOutError) setError(`Could not sign out: ${signOutError.message}`);
-    else router.replace("/admin/login");
-  }
+  const runAutomatedKycCheck = useCallback(async (body: Record<string, unknown>) => {
+    setActionBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await apiRequest("/api/admin/customer-kyc/verify", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      const result = response.result as AutomatedKycResult;
+      const profileId = String(body.profileId ?? "");
+      setAutomatedKycResults((current) => ({ ...current, [profileId]: result }));
+      setNotice(result.message);
+      setRefresh((value) => value + 1);
+    } catch (checkError) {
+      setError(checkError instanceof Error ? checkError.message : "Automated KYC check failed.");
+    } finally {
+      setActionBusy(false);
+    }
+  }, [apiRequest]);
 
   const profiles = useMemo(
     () => (payload.profiles as DirectoryProfile[] | undefined) ?? [],
@@ -200,9 +285,6 @@ export default function AdminDashboardClient() {
             <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">Admin control center</h1>
             <p className="mt-2 text-sm text-slate-600">Review partner and customer verification separately, manage accounts, arbitrate disputes, and process withdrawals.</p>
           </div>
-          <button onClick={() => void signOut()} className="shrink-0 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-800 hover:bg-white">
-            Sign out
-          </button>
         </header>
 
         <nav aria-label="Admin sections" className="-mx-3 mb-6 flex gap-2 overflow-x-auto px-3 pb-2 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
@@ -218,6 +300,16 @@ export default function AdminDashboardClient() {
               }`}
             >
               {tab.label}
+              {tab.id !== "overview" && tab.id !== "users" && (
+                <span
+                  aria-label={`${overview?.pendingCounts[tab.id === "customer-kyc" ? "customerKyc" : tab.id] ?? 0} pending`}
+                  className={`ml-2 inline-flex min-w-5 justify-center rounded-full px-1.5 py-0.5 text-[11px] leading-none ${
+                    activeTab === tab.id ? "bg-white/15 text-white" : "bg-amber-100 text-amber-900"
+                  }`}
+                >
+                  {overview?.pendingCounts[tab.id === "customer-kyc" ? "customerKyc" : tab.id] ?? 0}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -228,6 +320,16 @@ export default function AdminDashboardClient() {
           <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-600">Loading {TABS.find((tab) => tab.id === activeTab)?.label.toLowerCase()}…</div>
         ) : (
           <div className="space-y-4">
+            {activeTab === "overview" && overview && (
+              <OverviewFinancials
+                overview={overview}
+                deposits={depositCandidates}
+                busy={actionBusy}
+                onCreatePromo={(body) => runAction("/api/admin/promo-codes", body, "Promo code created and activated.", "POST")}
+                onTogglePromo={(body) => runAction("/api/admin/promo-codes", body, "Promo code status updated.")}
+                onReleaseDeposit={(body) => runAction("/api/admin/deposits", body, "Caution deposit released.")}
+              />
+            )}
             {activeTab === "partners" && (
               <PartnerQueue
                 applications={(payload.applications as PartnerApplication[] | undefined) ?? []}
@@ -240,6 +342,8 @@ export default function AdminDashboardClient() {
                 applicants={(payload.applicants as CustomerKycApplicant[] | undefined) ?? []}
                 busy={actionBusy}
                 onAction={(body) => runAction("/api/admin/customer-kyc", body, "Customer license review updated.")}
+                onVerify={runAutomatedKycCheck}
+                verificationResults={automatedKycResults}
               />
             )}
             {activeTab === "vehicles" && (
@@ -298,6 +402,184 @@ function EmptyState({ children }: { children: string }) {
   return <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">{children}</div>;
 }
 
+function OverviewFinancials({
+  overview,
+  deposits,
+  busy,
+  onCreatePromo,
+  onTogglePromo,
+  onReleaseDeposit,
+}: {
+  overview: AdminOverviewData;
+  deposits: DepositCandidate[];
+  busy: boolean;
+  onCreatePromo: (body: Record<string, unknown>) => Promise<void>;
+  onTogglePromo: (body: Record<string, unknown>) => Promise<void>;
+  onReleaseDeposit: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const metrics = overview.metrics;
+  const cards = [
+    { label: "Gross Booking Value (GMV)", value: formatKobo(metrics.grossBookingValueKobo) },
+    { label: "Platform Commission Earned", value: formatNaira(metrics.platformCommissionEarned) },
+    { label: "Pending Partner Payouts", value: formatNaira(metrics.pendingPartnerPayouts) },
+    { label: "Completed Bookings", value: metrics.completedBookings.toLocaleString("en-NG") },
+    { label: "Active Vehicles", value: metrics.activeVehicles.toLocaleString("en-NG") },
+  ];
+
+  return (
+    <div className="space-y-5">
+      <section aria-label="Financial summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        {cards.map((card) => (
+          <article key={card.label} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{card.label}</p>
+            <p className="mt-3 break-words text-2xl font-extrabold tracking-tight text-slate-900">{card.value}</p>
+          </article>
+        ))}
+      </section>
+
+      <PromoCodeManagement
+        promoCodes={overview.promoCodes}
+        busy={busy}
+        onCreate={onCreatePromo}
+        onToggle={onTogglePromo}
+      />
+
+      <DepositReleaseQueue deposits={deposits} busy={busy} onRelease={onReleaseDeposit} />
+    </div>
+  );
+}
+
+function PromoCodeManagement({
+  promoCodes,
+  busy,
+  onCreate,
+  onToggle,
+}: {
+  promoCodes: PromoCodeRow[];
+  busy: boolean;
+  onCreate: (body: Record<string, unknown>) => Promise<void>;
+  onToggle: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [code, setCode] = useState("");
+  const [discountType, setDiscountType] = useState<"percentage" | "fixed_ngn">("percentage");
+  const [discountValue, setDiscountValue] = useState("");
+  const [maxUses, setMaxUses] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div>
+        <h2 className="text-lg font-bold text-slate-900">Promo Codes</h2>
+        <p className="mt-1 text-sm text-slate-600">Create discount codes and activate or deactivate existing offers.</p>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <label className="text-xs font-semibold text-slate-700">
+          Code
+          <input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} maxLength={32} placeholder="WELCOME10" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+        </label>
+        <label className="text-xs font-semibold text-slate-700">
+          Discount type
+          <select value={discountType} onChange={(event) => setDiscountType(event.target.value as "percentage" | "fixed_ngn")} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
+            <option value="percentage">Percentage</option>
+            <option value="fixed_ngn">Fixed amount (₦)</option>
+          </select>
+        </label>
+        <label className="text-xs font-semibold text-slate-700">
+          Discount value {discountType === "percentage" ? "(%)" : "(₦)"}
+          <input type="number" min="0.01" max={discountType === "percentage" ? 100 : undefined} step="0.01" value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+        </label>
+        <label className="text-xs font-semibold text-slate-700">
+          Maximum uses
+          <input type="number" min="1" step="1" value={maxUses} onChange={(event) => setMaxUses(event.target.value)} placeholder="Unlimited" className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+        </label>
+        <label className="text-xs font-semibold text-slate-700">
+          Expires on
+          <input type="date" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-normal" />
+        </label>
+      </div>
+      <button
+        disabled={busy || !code.trim() || Number(discountValue) <= 0 || (maxUses !== "" && Number(maxUses) < 1)}
+        onClick={() => void onCreate({
+          code: code.trim(),
+          discountType,
+          discountValue: Number(discountValue),
+          maxUses: maxUses === "" ? null : Number(maxUses),
+          expiresAt: expiresAt || null,
+        })}
+        className="mt-3 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+      >
+        Create promo code
+      </button>
+
+      <div className="mt-5 space-y-2">
+        {promoCodes.length === 0 ? <EmptyState>No promo codes have been created.</EmptyState> : promoCodes.map((promo) => (
+          <div key={promo.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-3">
+            <div className="min-w-0">
+              <p className="break-all font-bold text-slate-900">{promo.code}</p>
+              <p className="mt-1 text-xs text-slate-600">
+                {promo.discount_type === "percentage" ? `${promo.discount_value}% off` : `${formatNaira(promo.discount_value)} off`}
+                {promo.max_uses !== null ? ` · ${promo.used_count}/${promo.max_uses} uses` : " · Unlimited uses"}
+                {promo.expires_at ? ` · Expires ${new Date(promo.expires_at).toLocaleDateString()}` : ""}
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${promo.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+                {promo.is_active ? "Active" : "Inactive"}
+              </span>
+              <button
+                disabled={busy}
+                onClick={() => void onToggle({ promoCodeId: promo.id, isActive: !promo.is_active })}
+                className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-800 disabled:opacity-50"
+              >
+                {promo.is_active ? "Deactivate" : "Activate"}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function DepositReleaseQueue({
+  deposits,
+  busy,
+  onRelease,
+}: {
+  deposits: DepositCandidate[];
+  busy: boolean;
+  onRelease: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div>
+        <h2 className="text-lg font-bold text-slate-900">Caution Deposit Releases</h2>
+        <p className="mt-1 text-sm text-slate-600">Completed bookings with held deposits and no open disputes.</p>
+      </div>
+      <div className="mt-4 space-y-2">
+        {deposits.length === 0 ? <EmptyState>No completed booking deposits are ready to release.</EmptyState> : deposits.map((booking) => (
+          <article key={booking.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 p-3">
+            <div className="min-w-0">
+              <p className="break-all font-bold text-slate-900">{booking.booking_reference} · {booking.customer_name}</p>
+              <p className="mt-1 text-xs text-slate-600">
+                {booking.vehicle ? `${booking.vehicle.name} (${booking.vehicle.plate_number}) · ` : ""}
+                Deposit: {formatNaira(Number(booking.vehicle?.caution_deposit ?? 0))} · Completed through {new Date(booking.end_date).toLocaleDateString()}
+              </p>
+            </div>
+            <button
+              disabled={busy}
+              onClick={() => void onRelease({ bookingId: booking.id })}
+              className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+            >
+              Release Caution Deposit
+            </button>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function PartnerQueue({
   applications,
   busy,
@@ -317,10 +599,14 @@ function CustomerKycQueue({
   applicants,
   busy,
   onAction,
+  onVerify,
+  verificationResults,
 }: {
   applicants: CustomerKycApplicant[];
   busy: boolean;
   onAction: (body: Record<string, unknown>) => Promise<void>;
+  onVerify: (body: Record<string, unknown>) => Promise<void>;
+  verificationResults: Record<string, AutomatedKycResult>;
 }) {
   if (!applicants.length) return <EmptyState>No customer driver&apos;s licenses are waiting for review.</EmptyState>;
 
@@ -331,6 +617,8 @@ function CustomerKycQueue({
       documentUrl={documentUrl}
       busy={busy}
       onAction={onAction}
+      onVerify={onVerify}
+      verificationResult={verificationResults[profile.id]}
     />
   ));
 }
@@ -340,13 +628,19 @@ function CustomerKycCard({
   documentUrl,
   busy,
   onAction,
+  onVerify,
+  verificationResult,
 }: {
   profile: CustomerKycApplicant["profile"];
   documentUrl: string | null;
   busy: boolean;
   onAction: (body: Record<string, unknown>) => Promise<void>;
+  onVerify: (body: Record<string, unknown>) => Promise<void>;
+  verificationResult?: AutomatedKycResult;
 }) {
   const [reason, setReason] = useState("");
+  const [documentType, setDocumentType] = useState<"nin" | "drivers_license">("drivers_license");
+  const [documentNumber, setDocumentNumber] = useState("");
 
   return (
     <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
@@ -372,6 +666,39 @@ function CustomerKycCard({
       )}
 
       {profile.rejection_reason && <p className="mt-3 text-sm text-rose-700">Previous review: {profile.rejection_reason}</p>}
+
+      <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <h3 className="text-sm font-bold text-slate-900">Automated identity check</h3>
+        <p className="mt-1 text-xs leading-5 text-slate-600">Enter the number shown on the uploaded document. It is sent to the configured provider for this check and is not stored by DriveHub.</p>
+        <div className="mt-3 grid gap-3 sm:grid-cols-[190px_1fr_auto] sm:items-end">
+          <label className="text-xs font-semibold text-slate-700">
+            Document type
+            <select value={documentType} onChange={(event) => setDocumentType(event.target.value as "nin" | "drivers_license")} className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal">
+              <option value="drivers_license">Driver&apos;s license</option>
+              <option value="nin">NIN</option>
+            </select>
+          </label>
+          <label className="min-w-0 text-xs font-semibold text-slate-700">
+            Document number
+            <input value={documentNumber} onChange={(event) => setDocumentNumber(event.target.value)} autoComplete="off" maxLength={80} className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-normal" />
+          </label>
+          <button
+            disabled={busy || documentNumber.trim().length < 4}
+            onClick={() => {
+              void onVerify({ profileId: profile.id, documentType, documentNumber: documentNumber.trim() });
+              setDocumentNumber("");
+            }}
+            className="rounded-lg bg-slate-900 px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+          >
+            Run Automated NIN/License Check
+          </button>
+        </div>
+        {verificationResult && (
+          <p className={`mt-3 text-sm ${verificationResult.verified ? "text-emerald-700" : "text-amber-800"}`} role="status">
+            {verificationResult.message} ({verificationResult.mode.replaceAll("_", " ")})
+          </p>
+        )}
+      </div>
 
       <div className="mt-5 flex flex-wrap items-end gap-3">
         <button
@@ -609,6 +936,8 @@ function DisputeCard({
         <Info label="Opened by" value={dispute.openedBy?.email ?? dispute.opened_by} />
         <Info label="Other party" value={dispute.againstUser?.email ?? dispute.against_user_id} />
         <Info label="Booking total" value={dispute.booking ? formatKobo(dispute.booking.total_kobo) : "—"} />
+        <Info label="Platform commission" value={dispute.booking ? formatNaira(dispute.booking.commission_amount) : "—"} />
+        <Info label="Partner net" value={dispute.booking ? formatNaira(dispute.booking.partner_net_amount) : "—"} />
         <Info label="Payment status" value={dispute.booking?.payment_status ?? "—"} />
         <Info label="Opened" value={new Date(dispute.created_at).toLocaleString()} />
       </div>
@@ -637,7 +966,7 @@ function DisputeCard({
             <button disabled={busy || note.trim().length < 5} onClick={() => void onAction({ disputeId: dispute.id, resolution: "resolved_refund", resolutionNote: note })} className="rounded-xl border border-amber-300 px-4 py-2.5 text-sm font-bold text-amber-800 disabled:opacity-50">Refund user</button>
             <button disabled={busy || note.trim().length < 5} onClick={() => void onAction({ disputeId: dispute.id, resolution: "resolved_release", resolutionNote: note })} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">Release funds to partner</button>
           </div>
-          <p className="mt-2 text-xs leading-5 text-slate-500">Refund requests are sent to Paystack. Partner releases move the booking&apos;s gross total (kobo converted to naira) from pending to available wallet balance.</p>
+          <p className="mt-2 text-xs leading-5 text-slate-500">Refund requests are sent to Paystack. Partner releases move the booking&apos;s net amount after platform commission from pending to available wallet balance.</p>
         </div>
       )}
     </article>

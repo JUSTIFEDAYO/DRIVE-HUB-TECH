@@ -6,6 +6,23 @@
   --slate: #f8fafc;
   --emerald: #10b981;
   --white: #ffffff;
+  --surface: #ffffff;
+  --surface-muted: #f1f5f9;
+  --text: #0f172a;
+  --muted: #475569;
+  --border: #cbd5e1;
+  color-scheme: light;
+}
+
+html.dark {
+  --navy: #070d1a;
+  --slate: #0b1220;
+  --surface: #111827;
+  --surface-muted: #172033;
+  --text: #e5e7eb;
+  --muted: #a8b2c2;
+  --border: #334155;
+  color-scheme: dark;
 }
 
 * {
@@ -20,7 +37,7 @@ body {
   margin: 0;
   overflow-x: hidden;
   background: var(--slate);
-  color: var(--navy);
+  color: var(--text);
   font-family: Arial, Helvetica, sans-serif;
 }
 
@@ -50,11 +67,11 @@ input[type="radio"] {
 
 .field {
   width: 100%;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fff;
+  background: var(--surface);
   padding: 12px 14px;
-  color: #0f172a;
+  color: var(--text);
   outline: none;
 }
 
@@ -68,7 +85,7 @@ input[type="radio"] {
   margin-bottom: 7px;
   font-size: 13px;
   font-weight: 800;
-  color: #334155;
+  color: var(--muted);
 }
 
 .primary-button {

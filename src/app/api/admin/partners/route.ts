@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { FleetPartnerRow, ProfileRow } from "@/types/database";
-import { getStorageObjectPath, isRecord, isUuid, requireAdmin } from "@/app/api/admin/auth";
+import { getStorageObjectPath, isRecord, isUuid, requireAdmin, writeAdminAuditLog } from "@/app/api/admin/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -179,6 +179,10 @@ export async function PATCH(request: Request) {
           return NextResponse.json({ error: "Profile was rejected, but the fleet application could not be updated." }, { status: 500 });
         }
       }
+      await writeAdminAuditLog(auth.admin, auth.userId, "partner_application_rejected", "profile", profileId, {
+        fleetPartnerId: application?.id ?? null,
+        rejectionReason,
+      });
       return NextResponse.json({ success: true });
     }
 
@@ -265,6 +269,10 @@ export async function PATCH(request: Request) {
         .eq("id", profileId);
       return NextResponse.json({ error: "Profile approval could not be completed because fleet verification failed." }, { status: 500 });
     }
+
+    await writeAdminAuditLog(auth.admin, auth.userId, "partner_application_approved", "profile", profileId, {
+      fleetPartnerId: application.id,
+    });
 
     return NextResponse.json({ success: true, profileId, fleetPartnerId: application.id });
   } catch {

@@ -102,10 +102,14 @@ export type BookingRow = Record<string, unknown> & {
   intercity_surcharge_kobo: number;
   addons_total_kobo: number;
   total_kobo: number;
+  promo_code: string | null;
+  promo_discount_kobo: number;
+  chauffeur_fee_kobo: number;
   status: BookingStatus;
   payment_status: PaymentStatus;
   paystack_reference: string | null;
   paid_at: string | null;
+  completed_at: string | null;
   commission_rate: number;
   commission_amount: number;
   partner_net_amount: number;

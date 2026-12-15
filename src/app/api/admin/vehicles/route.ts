@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isRecord, isUuid, requireAdmin } from "@/app/api/admin/auth";
+import { isRecord, isUuid, requireAdmin, writeAdminAuditLog } from "@/app/api/admin/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -66,6 +66,11 @@ export async function PATCH(request: Request) {
   if (!data) {
     return NextResponse.json({ error: "Vehicle is no longer pending verification." }, { status: 409 });
   }
+
+  await writeAdminAuditLog(auth.admin, auth.userId, `vehicle_${body.action}`, "vehicle", data.id, {
+    isVerified: data.is_verified,
+    rejectionReason: body.action === "reject" ? rejectionReason : null,
+  });
 
   return NextResponse.json({ vehicle: data });
 }

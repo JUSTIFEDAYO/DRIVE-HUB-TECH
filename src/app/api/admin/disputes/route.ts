@@ -1,5 +1,12 @@
 import { NextResponse } from "next/server";
-import { getStorageObjectPath, isRecord, isUuid, requireAdmin } from "@/app/api/admin/auth";
+import {
+  getBookingFinancialAmounts,
+  getStorageObjectPath,
+  isRecord,
+  isUuid,
+  requireAdmin,
+  writeAdminAuditLog,
+} from "@/app/api/admin/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,7 +58,21 @@ export async function GET(request: Request) {
     const disputesWithDetails = await Promise.all(
       rows.map(async (dispute) => ({
         ...dispute,
-        booking: bookings.find((booking) => booking.id === dispute.booking_id) ?? null,
+        booking: (() => {
+          const booking = bookings.find((item) => item.id === dispute.booking_id);
+          if (!booking) return null;
+          const amounts = getBookingFinancialAmounts({
+            totalKobo: Number(booking.total_kobo),
+            commissionRate: Number(booking.commission_rate),
+            commissionAmount: Number(booking.commission_amount),
+            partnerNetAmount: Number(booking.partner_net_amount),
+          });
+          return {
+            ...booking,
+            commission_amount: amounts.commissionAmount,
+            partner_net_amount: amounts.partnerNetAmount,
+          };
+        })(),
         openedBy: profiles.find((profile) => profile.id === dispute.opened_by) ?? null,
         againstUser: profiles.find((profile) => profile.id === dispute.against_user_id) ?? null,
         messages: await Promise.all(
@@ -181,14 +202,51 @@ export async function PATCH(request: Request) {
     } else {
       const { data: booking, error: bookingError } = await auth.admin
         .from("bookings")
-        .select("id, vehicle_id, total_kobo")
+        .select("id, vehicle_id, total_kobo, payment_status, commission_rate, commission_amount, partner_net_amount")
         .eq("id", dispute.booking_id)
         .maybeSingle();
       if (bookingError) {
         return NextResponse.json({ error: "Could not load the disputed booking." }, { status: 500 });
       }
-      if (!booking || !Number.isSafeInteger(booking.total_kobo) || booking.total_kobo <= 0) {
+      if (!booking || booking.payment_status !== "paid" || !Number.isSafeInteger(booking.total_kobo) || booking.total_kobo <= 0) {
         return NextResponse.json({ error: "The booking has no valid amount to release." }, { status: 409 });
+      }
+
+      const financialAmounts = getBookingFinancialAmounts({
+        totalKobo: Number(booking.total_kobo),
+        commissionRate: Number(booking.commission_rate),
+        commissionAmount: Number(booking.commission_amount),
+        partnerNetAmount: Number(booking.partner_net_amount),
+      });
+      if (
+        Math.round(Number(booking.commission_amount) * 100) !== Math.round(financialAmounts.commissionAmount * 100) ||
+        Math.round(Number(booking.partner_net_amount) * 100) !== Math.round(financialAmounts.partnerNetAmount * 100) ||
+        Number(booking.commission_rate) !== financialAmounts.commissionRate
+      ) {
+        const { data: updatedFinancials, error: financialUpdateError } = await auth.admin
+          .from("bookings")
+          .update({
+            commission_rate: financialAmounts.commissionRate,
+            commission_amount: financialAmounts.commissionAmount,
+            partner_net_amount: financialAmounts.partnerNetAmount,
+          })
+          .eq("id", booking.id)
+          .eq("payment_status", "paid")
+          .eq("commission_amount", booking.commission_amount)
+          .eq("partner_net_amount", booking.partner_net_amount)
+          .select("id")
+          .maybeSingle();
+        if (financialUpdateError) {
+          return NextResponse.json({ error: "Could not save the booking commission and partner net amounts." }, { status: 500 });
+        }
+        if (!updatedFinancials) {
+          return NextResponse.json({ error: "Booking financials changed during resolution. Reload and retry." }, { status: 409 });
+        }
+        await writeAdminAuditLog(auth.admin, auth.userId, "booking_commission_calculated", "booking", booking.id, {
+          commissionRate: financialAmounts.commissionRate,
+          commissionAmount: financialAmounts.commissionAmount,
+          partnerNetAmount: financialAmounts.partnerNetAmount,
+        });
       }
 
       const { data: vehicle, error: vehicleError } = await auth.admin
@@ -201,7 +259,7 @@ export async function PATCH(request: Request) {
       }
       if (!vehicle) return NextResponse.json({ error: "The booking's vehicle was not found." }, { status: 404 });
 
-      const releaseAmount = booking.total_kobo / 100;
+      const releaseAmount = financialAmounts.partnerNetAmount;
       const { data: wallet, error: walletError } = await auth.admin
         .from("partner_wallets")
         .select("available_balance, pending_balance")
@@ -265,6 +323,13 @@ export async function PATCH(request: Request) {
           { status: 500 },
         );
       }
+      await writeAdminAuditLog(auth.admin, auth.userId, "dispute_resolved_release", "dispute", dispute.id, {
+        bookingId: booking.id,
+        resolutionNote,
+        grossAmount: financialAmounts.grossAmount,
+        commissionAmount: financialAmounts.commissionAmount,
+        partnerNetAmount: financialAmounts.partnerNetAmount,
+      });
       return NextResponse.json({ success: true, resolution: body.resolution });
     }
 
@@ -281,6 +346,10 @@ export async function PATCH(request: Request) {
         { status: 500 },
       );
     }
+    await writeAdminAuditLog(auth.admin, auth.userId, "dispute_resolved_refund", "dispute", dispute.id, {
+      bookingId: dispute.booking_id,
+      resolutionNote,
+    });
     return NextResponse.json({ success: true, resolution: body.resolution });
   } catch {
     return NextResponse.json({ error: "Could not resolve the dispute." }, { status: 500 });

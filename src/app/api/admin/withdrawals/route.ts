@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isRecord, isUuid, requireAdmin } from "@/app/api/admin/auth";
+import { isRecord, isUuid, requireAdmin, writeAdminAuditLog } from "@/app/api/admin/auth";
 import type { WithdrawalStatus } from "@/types/database";
 
 export const runtime = "nodejs";
@@ -112,6 +112,13 @@ export async function PATCH(request: Request) {
     if (!data) {
       return NextResponse.json({ error: "Withdrawal status changed concurrently. Reload and try again." }, { status: 409 });
     }
+
+    await writeAdminAuditLog(auth.admin, auth.userId, `withdrawal_${status}`, "withdrawal", data.id, {
+      status: data.status,
+      amount: data.amount,
+      adminNote: adminNote || null,
+      transferReference: status === "paid" ? transferReference || null : null,
+    });
 
     return NextResponse.json({ withdrawal: data });
   } catch {

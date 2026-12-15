@@ -53,4 +53,17 @@ describe("calculatePricing", () => {
     expect(repeated.addonsTotalKobo).toBe(once.addonsTotalKobo);
     expect(repeated.totalKobo).toBe(once.totalKobo);
   });
+
+  it("adds chauffeur fees and promo discounts while preserving caution deposit separately", () => {
+    const result = calculatePricing(makeInput({
+      endDate: "2026-01-03",
+      chauffeurDailyFeeKobo: 5_000,
+      promoDiscountKobo: 2_000,
+      cautionDepositKobo: 50_000,
+    }));
+    expect(result.lineItems.find((item) => item.code === "chauffeur_fee")?.amountKobo).toBe(15_000);
+    expect(result.promoDiscountKobo).toBe(2_000);
+    expect(result.cautionDepositKobo).toBe(50_000);
+    expect(result.totalKobo).toBe(30_000 + 15_000 - 2_000);
+  });
 });

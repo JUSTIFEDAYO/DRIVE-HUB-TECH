@@ -11,6 +11,8 @@ export const INTERCITY_SURCHARGE_KOBO = 2_500_000;
 
 export const ADDON_PRICES_KOBO: Record<AddonCode, number> = {
   airport_meet_greet: 500_000,
+  airport_pickup_dropoff: 500_000,
+  interstate_travel: 2_500_000,
   extra_security_detail: 2_000_000,
   child_seat: 300_000,
   fuel_full_tank: 2_500_000,
@@ -18,6 +20,8 @@ export const ADDON_PRICES_KOBO: Record<AddonCode, number> = {
 
 const ADDON_LABELS: Record<AddonCode, string> = {
   airport_meet_greet: "Airport meet and greet",
+  airport_pickup_dropoff: "Airport pickup / drop-off",
+  interstate_travel: "Inter-state travel",
   extra_security_detail: "Extra security detail",
   child_seat: "Child seat",
   fuel_full_tank: "Full tank of fuel",
@@ -91,6 +95,12 @@ export function calculatePricing(input: PricingInput): PricingBreakdown {
     input.vehicleDailyRateKobo * daysCount,
     "Base rental total",
   );
+  const chauffeurFeeKobo =
+    input.serviceTier === "chauffeur"
+      ? ensureSafeKobo((input.chauffeurDailyFeeKobo ?? 0) * daysCount, "Chauffeur fee")
+      : 0;
+  const cautionDepositKobo = ensureSafeKobo(input.cautionDepositKobo ?? 0, "Caution deposit");
+  const promoDiscountKobo = ensureSafeKobo(input.promoDiscountKobo ?? 0, "Promo discount");
   const weeklyDiscountKobo =
     input.serviceTier === "self_drive" && daysCount >= 7
       ? Math.floor(baseTotalKobo / 10)
@@ -114,6 +124,14 @@ export function calculatePricing(input: PricingInput): PricingBreakdown {
     lineItems.push({ code: addon, label: ADDON_LABELS[addon], amountKobo: price });
   }
 
+  if (chauffeurFeeKobo > 0) {
+    lineItems.push({
+      code: "chauffeur_fee",
+      label: "Chauffeur service",
+      amountKobo: chauffeurFeeKobo,
+    });
+  }
+
   if (weeklyDiscountKobo > 0) {
     lineItems.push({
       code: "weekly_self_drive_discount",
@@ -131,9 +149,21 @@ export function calculatePricing(input: PricingInput): PricingBreakdown {
   }
 
   const totalKobo = ensureSafeKobo(
-    baseTotalKobo - weeklyDiscountKobo + intercitySurchargeKobo + addonsTotalKobo,
+    baseTotalKobo -
+      weeklyDiscountKobo +
+      chauffeurFeeKobo +
+      intercitySurchargeKobo +
+      addonsTotalKobo -
+      promoDiscountKobo,
     "Booking total",
   );
+  if (promoDiscountKobo > 0) {
+    lineItems.push({
+      code: "promo_discount",
+      label: "Promo code discount",
+      amountKobo: -promoDiscountKobo,
+    });
+  }
 
   return {
     daysCount,
@@ -144,5 +174,7 @@ export function calculatePricing(input: PricingInput): PricingBreakdown {
     totalKobo,
     totalNgn: totalKobo / 100,
     lineItems,
+    promoDiscountKobo,
+    cautionDepositKobo,
   };
 }

@@ -20,6 +20,18 @@ export function Navbar() {
   const [open, setOpen] = useState(false);
   const [user, setUser] = useState<NavUser | null>(null);
   const [authError, setAuthError] = useState("");
+  const [darkMode, setDarkMode] = useState(() =>
+    typeof document !== "undefined"
+      ? document.documentElement.classList.contains("dark")
+      : false,
+  );
+
+  function toggleTheme() {
+    const nextDark = !darkMode;
+    document.documentElement.classList.toggle("dark", nextDark);
+    localStorage.setItem("drivehub-theme", nextDark ? "dark" : "light");
+    setDarkMode(nextDark);
+  }
 
   useEffect(() => {
     let active = true;
@@ -81,7 +93,7 @@ export function Navbar() {
   }
 
   return (
-    <nav className="sticky top-0 z-50 border-b border-white/10 bg-[#0F172A] text-white">
+    <nav className="sticky top-0 z-50 border-b border-white/10 bg-[var(--navy)] text-white">
       <div className="container-shell flex min-h-[76px] items-center justify-between gap-3">
         <Link href="/" className="shrink-0 whitespace-nowrap text-xl font-black tracking-tight" aria-label="DriveHub home">
           DRIVE<span className="text-[#F59E0B]">HUB</span>
@@ -127,7 +139,6 @@ export function Navbar() {
                   <div className="mt-3 flex flex-col gap-3 rounded-xl border border-white/10 bg-[#172338] p-4 xl:absolute xl:right-0 xl:top-full xl:z-10 xl:mt-4 xl:min-w-48 xl:shadow-xl">
                     <Link href="/login" onClick={() => setOpen(false)}>Customer Login</Link>
                     <Link href="/partner/login" onClick={() => setOpen(false)}>Partner Login</Link>
-                    <Link href="/admin/login" onClick={() => setOpen(false)}>Admin Portal</Link>
                   </div>
                 </details>
                 <Link
@@ -146,7 +157,26 @@ export function Navbar() {
             </p>
           )}
         </div>
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="ml-2 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-lg hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-[#F59E0B]"
+          aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+          title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+        >
+          <span aria-hidden="true">{darkMode ? "☀" : "☾"}</span>
+        </button>
       </div>
+      <a
+        href="https://wa.me/2348000000000"
+        target="_blank"
+        rel="noreferrer"
+        className="fixed bottom-5 right-5 z-[60] inline-flex h-14 items-center gap-2 rounded-full bg-[#25D366] px-4 text-sm font-black text-white shadow-xl ring-4 ring-white/20 hover:bg-[#20bd5a] focus:outline-none focus:ring-4 focus:ring-[#25D366]/40"
+        aria-label="Get WhatsApp support"
+      >
+        <span aria-hidden="true" className="text-xl">☎</span>
+        <span className="hidden sm:inline">WhatsApp Support</span>
+      </a>
     </nav>
   );
 }

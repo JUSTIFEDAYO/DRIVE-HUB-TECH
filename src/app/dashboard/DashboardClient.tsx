@@ -9,6 +9,7 @@ import type {
   DisputeMessageRow,
   DisputeRow,
   ProfileRow,
+  ReviewRow,
   VehicleRow,
 } from "@/types/database";
 
@@ -19,6 +20,7 @@ type BookingView = BookingRow & {
   partnerProfileId: string | null;
   dispute: DisputeRow | null;
   messages: MessageView[];
+  review: ReviewRow | null;
 };
 
 function formatKobo(amount: number) {
@@ -102,12 +104,14 @@ export default function DashboardClient() {
 
       const bookingIds = bookingRows.map((booking) => booking.id);
       const vehicleIds = [...new Set(bookingRows.map((booking) => booking.vehicle_id))];
-      const [vehicleResult, disputeResult] = await Promise.all([
+      const [vehicleResult, disputeResult, reviewResult] = await Promise.all([
         supabase.from("vehicles").select("*").in("id", vehicleIds),
         supabase.from("disputes").select("*").in("booking_id", bookingIds).order("created_at", { ascending: false }),
+        supabase.from("reviews").select("*").in("booking_id", bookingIds),
       ]);
       if (vehicleResult.error) throw new Error(`Could not load vehicle details: ${vehicleResult.error.message}`);
       if (disputeResult.error) throw new Error(`Could not load dispute details: ${disputeResult.error.message}`);
+      if (reviewResult.error) throw new Error(`Could not load reviews: ${reviewResult.error.message}`);
 
       const vehicles = vehicleResult.data ?? [];
       const partnerIds = [...new Set(vehicles.map((vehicle) => vehicle.partner_id))];
@@ -117,6 +121,7 @@ export default function DashboardClient() {
       if (partnerResult.error) throw new Error(`Could not load vehicle partner details: ${partnerResult.error.message}`);
 
       const disputes = disputeResult.data ?? [];
+      const reviews = reviewResult.data ?? [];
       const disputeIds = [...new Set(disputes.map((dispute) => dispute.id))];
       const messageResult = disputeIds.length
         ? await supabase
@@ -166,6 +171,7 @@ export default function DashboardClient() {
             messages: dispute
               ? signedMessages.filter((message) => message.dispute_id === dispute.id)
               : [],
+            review: reviews.find((review) => review.booking_id === booking.id) ?? null,
           };
         }),
       );
@@ -361,6 +367,7 @@ export default function DashboardClient() {
                 booking={booking}
                 onOpenDispute={openDispute}
                 onSendMessage={sendDisputeMessage}
+                onReviewSubmitted={loadDashboard}
               />
             ))}
           </div>
@@ -374,16 +381,52 @@ function BookingCard({
   booking,
   onOpenDispute,
   onSendMessage,
+  onReviewSubmitted,
 }: {
   booking: BookingView;
   onOpenDispute: (booking: BookingView, reason: string, evidence?: File) => Promise<void>;
   onSendMessage: (booking: BookingView, message: string, evidence?: File) => Promise<void>;
+  onReviewSubmitted: () => Promise<void>;
 }) {
   const [reason, setReason] = useState("");
   const [message, setMessage] = useState("");
   const [evidence, setEvidence] = useState<File>();
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
+  const [rating, setRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+
+  async function submitReview(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setReviewBusy(true);
+    setFormError("");
+    try {
+      const supabase = createAuthBrowserClient();
+      const { data } = await supabase.auth.getSession();
+      const token = data.session?.access_token;
+      if (!token) throw new Error("Please sign in again.");
+      const response = await fetch("/api/bookings/reviews", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          bookingId: booking.id,
+          rating,
+          comment: reviewComment,
+        }),
+      });
+      const payload = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Could not submit review.");
+      await onReviewSubmitted();
+    } catch (reviewError) {
+      setFormError(reviewError instanceof Error ? reviewError.message : "Could not submit review.");
+    } finally {
+      setReviewBusy(false);
+    }
+  }
 
   async function submit(action: "open" | "reply") {
     const text = (action === "open" ? reason : message).trim();
@@ -444,11 +487,73 @@ function BookingCard({
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Caution deposit</p>
             <p className="mt-1 font-bold text-slate-900">{booking.vehicle ? formatNaira(booking.vehicle.caution_deposit) : "—"}</p>
+            <p className="mt-1 text-xs font-bold capitalize text-slate-600">
+              Status: {booking.deposit_status}
+            </p>
+            {booking.deposit_status === "held" && (
+              <p className="mt-1 text-xs text-slate-500">Auto-release 24 hours after a completed trip with no open dispute.</p>
+            )}
           </div>
         </div>
       </div>
 
       <div className="p-5 sm:p-6">
+        {booking.status === "completed" && (
+          <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+            {booking.review ? (
+              <div>
+                <h3 className="font-bold text-slate-900">Your trip review</h3>
+                <p className="mt-2 text-lg tracking-widest text-amber-500" aria-label={`${booking.review.rating} out of 5 stars`}>
+                  {"★".repeat(booking.review.rating)}{"☆".repeat(5 - booking.review.rating)}
+                </p>
+                {booking.review.comment && (
+                  <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">{booking.review.comment}</p>
+                )}
+              </div>
+            ) : (
+              <form onSubmit={submitReview} className="space-y-3">
+                <h3 className="font-bold text-slate-900">Review your completed trip</h3>
+                <fieldset>
+                  <legend className="sr-only">Rating</legend>
+                  <div className="flex gap-1" role="radiogroup" aria-label="Rating out of 5 stars">
+                    {[1, 2, 3, 4, 5].map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={rating === value}
+                        onClick={() => setRating(value)}
+                        className={`text-2xl ${value <= rating ? "text-amber-500" : "text-slate-300"}`}
+                        aria-label={`${value} star${value === 1 ? "" : "s"}`}
+                      >
+                        ★
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+                <label className="block">
+                  <span className="sr-only">Review comment</span>
+                  <textarea
+                    value={reviewComment}
+                    onChange={(event) => setReviewComment(event.target.value)}
+                    maxLength={2000}
+                    rows={3}
+                    className="w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                    placeholder="Tell us about your trip (optional)"
+                  />
+                </label>
+                {formError && <p className="text-sm font-semibold text-rose-700">{formError}</p>}
+                <button
+                  type="submit"
+                  disabled={reviewBusy}
+                  className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60"
+                >
+                  {reviewBusy ? "Submitting…" : "Submit review"}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
         {booking.dispute ? (
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">

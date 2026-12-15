@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getStorageObjectPath, isRecord, isUuid, requireAdmin } from "@/app/api/admin/auth";
+import { getStorageObjectPath, isRecord, isUuid, requireAdmin, writeAdminAuditLog } from "@/app/api/admin/auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -89,6 +89,11 @@ export async function PATCH(request: Request) {
       { status: 409 },
     );
   }
+
+  await writeAdminAuditLog(auth.admin, auth.userId, `customer_license_${body.action}`, "profile", profile.id, {
+    verificationStatus: profile.verification_status,
+    rejectionReason: body.action === "reject" ? rejectionReason : null,
+  });
 
   return NextResponse.json({ profile });
 }

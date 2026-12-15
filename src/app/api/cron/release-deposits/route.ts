@@ -17,10 +17,10 @@ export async function GET(request: Request) {
 
   const { data: candidates, error: fetchError } = await admin
     .from("bookings")
-    .select("id, booking_reference")
+    .select("id, booking_reference, completed_at, end_date")
     .eq("status", "completed")
     .eq("deposit_status", "held")
-    .lte("end_date", cutoffIso.slice(0, 10));
+    .or(`completed_at.lte.${cutoffIso},and(completed_at.is.null,end_date.lte.${cutoffIso.slice(0, 10)})`);
 
   if (fetchError) {
     return NextResponse.json({ error: fetchError.message }, { status: 500 });

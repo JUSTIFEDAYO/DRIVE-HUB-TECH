@@ -119,6 +119,9 @@ export async function POST(request: Request) {
       caution_deposit: Number.isFinite(cautionDeposit) && cautionDeposit >= 0 ? cautionDeposit : 0,
       chauffeur_daily_rate:
         Number.isFinite(chauffeurDailyRate) && chauffeurDailyRate >= 0 ? chauffeurDailyRate : 0,
+      chauffeur_daily_fee:
+        Number.isFinite(chauffeurDailyRate) && chauffeurDailyRate >= 0 ? chauffeurDailyRate : 0,
+      chauffeur_available: true,
       transmission: transmission || "Automatic",
       location: location || "Akure, Ondo State",
     })
@@ -161,6 +164,60 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Fleet partner record not found." }, { status: 404 });
   }
 
+  if (body.action === "add_blackout" || body.action === "remove_blackout") {
+    if (body.action === "add_blackout") {
+      const startDate = typeof body.startDate === "string" ? body.startDate : "";
+      const endDate = typeof body.endDate === "string" ? body.endDate : "";
+      const reason = typeof body.reason === "string" ? body.reason.trim() : null;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || endDate < startDate) {
+        return NextResponse.json({ error: "A valid blackout start and end date are required." }, { status: 400 });
+      }
+
+      const { data: ownedVehicle } = await admin
+        .from("vehicles")
+        .select("id")
+        .eq("id", vehicleId)
+        .eq("partner_id", fleetPartner.id)
+        .maybeSingle();
+      if (!ownedVehicle) {
+        return NextResponse.json({ error: "Vehicle not found or not owned by this partner." }, { status: 404 });
+      }
+
+      const { data: blackout, error } = await admin
+        .from("vehicle_blackout_dates")
+        .insert({ vehicle_id: vehicleId, start_date: startDate, end_date: endDate, reason })
+        .select("*")
+        .single();
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 400 });
+      }
+      return NextResponse.json({ blackout });
+    }
+
+    const blackoutId = typeof body.blackoutId === "string" ? body.blackoutId : "";
+    if (!blackoutId) {
+      return NextResponse.json({ error: "blackoutId is required." }, { status: 400 });
+    }
+    const { data: ownedVehicle } = await admin
+      .from("vehicles")
+      .select("id")
+      .eq("id", vehicleId)
+      .eq("partner_id", fleetPartner.id)
+      .maybeSingle();
+    if (!ownedVehicle) {
+      return NextResponse.json({ error: "Vehicle not found or not owned by this partner." }, { status: 404 });
+    }
+    const { error } = await admin
+      .from("vehicle_blackout_dates")
+      .delete()
+      .eq("id", blackoutId)
+      .eq("vehicle_id", vehicleId);
+    if (error) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    return NextResponse.json({ removed: true });
+  }
+
   const updates: Record<string, unknown> = {};
   if (typeof body.isAvailable === "boolean") {
     updates.is_available = body.isAvailable;
@@ -173,6 +230,10 @@ export async function PATCH(request: Request) {
   }
   if (typeof body.chauffeurDailyRate === "number" && body.chauffeurDailyRate >= 0) {
     updates.chauffeur_daily_rate = body.chauffeurDailyRate;
+    updates.chauffeur_daily_fee = body.chauffeurDailyRate;
+  }
+  if (typeof body.chauffeurAvailable === "boolean") {
+    updates.chauffeur_available = body.chauffeurAvailable;
   }
   if (typeof body.location === "string" && body.location.trim()) {
     updates.location = body.location.trim();

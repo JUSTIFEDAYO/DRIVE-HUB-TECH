@@ -18,6 +18,8 @@ const CITY_ZONES: readonly CityZone[] = [
 ];
 const ADDONS: readonly AddonCode[] = [
   "airport_meet_greet",
+  "airport_pickup_dropoff",
+  "interstate_travel",
   "extra_security_detail",
   "child_seat",
   "fuel_full_tank",
@@ -34,6 +36,7 @@ type BookingRequest = {
   startDate: string;
   endDate: string;
   addons: AddonCode[];
+  promoCode: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -62,7 +65,8 @@ function parseBookingRequest(value: unknown): BookingRequest | null {
     typeof value.startDate !== "string" ||
     typeof value.endDate !== "string" ||
     !Array.isArray(value.addons) ||
-    value.addons.some((addon) => typeof addon !== "string" || !ADDONS.includes(addon as AddonCode))
+    value.addons.some((addon) => typeof addon !== "string" || !ADDONS.includes(addon as AddonCode)) ||
+    (value.promoCode !== undefined && typeof value.promoCode !== "string")
   ) {
     return null;
   }
@@ -78,6 +82,7 @@ function parseBookingRequest(value: unknown): BookingRequest | null {
     startDate: value.startDate,
     endDate: value.endDate,
     addons: value.addons as AddonCode[],
+    promoCode: typeof value.promoCode === "string" ? value.promoCode.trim().toUpperCase() : "",
   };
 }
 
@@ -99,7 +104,9 @@ export async function POST(request: Request) {
     const supabase = createSupabaseAdminClient();
     const { data: vehicle, error: vehicleError } = await supabase
       .from("vehicles")
-      .select("id, partner_id, allowed_tiers, daily_rate_kobo, is_verified, is_available")
+      .select(
+        "id, partner_id, allowed_tiers, daily_rate_kobo, is_verified, is_available, caution_deposit, chauffeur_available, chauffeur_daily_fee, chauffeur_daily_rate",
+      )
       .eq("id", input.vehicleId)
       .maybeSingle();
 
@@ -108,6 +115,42 @@ export async function POST(request: Request) {
     }
     if (!vehicle || !vehicle.is_verified || !vehicle.is_available || !vehicle.allowed_tiers.includes(input.serviceTier)) {
       return NextResponse.json({ error: "The selected vehicle is not available for this service." }, { status: 400 });
+    }
+    if (input.serviceTier === "chauffeur" && !vehicle.chauffeur_available) {
+      return NextResponse.json({ error: "Chauffeur-driven service is unavailable for this vehicle." }, { status: 400 });
+    }
+
+    const [confirmedBookings, paidBookings, blackoutDates] = await Promise.all([
+      supabase
+        .from("bookings")
+        .select("id")
+        .eq("vehicle_id", input.vehicleId)
+        .in("status", ["confirmed", "in_progress", "completed"])
+        .lte("start_date", input.endDate)
+        .gte("end_date", input.startDate),
+      supabase
+        .from("bookings")
+        .select("id")
+        .eq("vehicle_id", input.vehicleId)
+        .eq("payment_status", "paid")
+        .lte("start_date", input.endDate)
+        .gte("end_date", input.startDate),
+      supabase
+        .from("vehicle_blackout_dates")
+        .select("id")
+        .eq("vehicle_id", input.vehicleId)
+        .lte("start_date", input.endDate)
+        .gte("end_date", input.startDate),
+    ]);
+    if (
+      (confirmedBookings.data?.length ?? 0) > 0 ||
+      (paidBookings.data?.length ?? 0) > 0 ||
+      (blackoutDates.data?.length ?? 0) > 0
+    ) {
+      return NextResponse.json(
+        { error: "Those dates overlap a confirmed booking or vehicle blackout period." },
+        { status: 409 },
+      );
     }
 
     const { data: partner, error: partnerError } = await supabase
@@ -127,6 +170,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "The selected vehicle has an invalid rate." }, { status: 500 });
     }
 
+    const chauffeurFeeKobo = input.serviceTier === "chauffeur"
+      ? Math.round(
+          Number(vehicle.chauffeur_daily_fee ?? vehicle.chauffeur_daily_rate ?? 0) * 100,
+        )
+      : 0;
+
     pricing = calculatePricing({
       serviceTier: input.serviceTier,
       vehicleDailyRateKobo: dailyRateKobo,
@@ -135,7 +184,52 @@ export async function POST(request: Request) {
       pickupZone: input.pickupZone,
       dropoffZone: input.dropoffZone,
       addons: input.addons,
+      chauffeurDailyFeeKobo: chauffeurFeeKobo,
+      cautionDepositKobo: Math.round(Number(vehicle.caution_deposit ?? 0) * 100),
     });
+
+    if (input.promoCode) {
+      const { data: promo } = await supabase
+        .from("promo_codes")
+        .select("*")
+        .eq("code", input.promoCode)
+        .eq("is_active", true)
+        .maybeSingle();
+
+      const now = Date.now();
+      const validUses =
+        promo &&
+        (promo.max_uses === null || Number(promo.used_count) < Number(promo.max_uses)) &&
+        (!promo.expires_at || Date.parse(promo.expires_at) > now);
+
+      if (!validUses) {
+        return NextResponse.json({ error: "This promo code is invalid or has expired." }, { status: 400 });
+      }
+
+      const subtotalBeforeDiscount =
+        pricing.baseTotalKobo +
+        pricing.intercitySurchargeKobo +
+        pricing.addonsTotalKobo +
+        (pricing.lineItems.find((item) => item.code === "chauffeur_fee")?.amountKobo ?? 0);
+      let promoDiscountKobo =
+        promo.discount_type === "percentage"
+          ? Math.floor(subtotalBeforeDiscount * (Number(promo.discount_value) / 100))
+          : Math.round(Number(promo.discount_value) * 100);
+      promoDiscountKobo = Math.min(promoDiscountKobo, subtotalBeforeDiscount);
+
+      pricing = calculatePricing({
+        serviceTier: input.serviceTier,
+        vehicleDailyRateKobo: dailyRateKobo,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        pickupZone: input.pickupZone,
+        dropoffZone: input.dropoffZone,
+        addons: input.addons,
+        chauffeurDailyFeeKobo: chauffeurFeeKobo,
+        promoDiscountKobo,
+        cautionDepositKobo: Math.round(Number(vehicle.caution_deposit ?? 0) * 100),
+      });
+    }
 
     const year = new Date().getUTCFullYear();
     // booking_reference is also the bearer value used by the booking SELECT RLS policy.
@@ -160,6 +254,9 @@ export async function POST(request: Request) {
         intercity_surcharge_kobo: pricing.intercitySurchargeKobo,
         addons_total_kobo: pricing.addonsTotalKobo,
         total_kobo: pricing.totalKobo,
+        promo_code: input.promoCode || null,
+        promo_discount_kobo: pricing.promoDiscountKobo,
+        chauffeur_fee_kobo: pricing.lineItems.find((item) => item.code === "chauffeur_fee")?.amountKobo ?? 0,
         status: "pending",
         payment_status: "unpaid",
         paystack_reference: paystackReference,
@@ -169,6 +266,21 @@ export async function POST(request: Request) {
 
     if (insertError || !booking) {
       return NextResponse.json({ error: "Could not create the booking." }, { status: 500 });
+    }
+
+    if (input.promoCode) {
+      const { data: usedPromo } = await supabase
+        .from("promo_codes")
+        .select("id, used_count")
+        .eq("code", input.promoCode)
+        .eq("is_active", true)
+        .maybeSingle();
+      if (usedPromo) {
+        await supabase
+          .from("promo_codes")
+          .update({ used_count: Number(usedPromo.used_count) + 1 })
+          .eq("id", usedPromo.id);
+      }
     }
 
     return NextResponse.json(

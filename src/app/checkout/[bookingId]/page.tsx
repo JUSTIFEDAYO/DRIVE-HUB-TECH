@@ -96,10 +96,33 @@ export default async function CheckoutPage({
               {Number(booking.addons_total_kobo) > 0 && (
                 <div className="flex justify-between gap-4"><span className="min-w-0 text-slate-300">Add-ons</span><strong className="shrink-0">{formatNaira(Number(booking.addons_total_kobo))}</strong></div>
               )}
+              {Number(booking.chauffeur_fee_kobo) > 0 && (
+                <div className="flex justify-between gap-4">
+                  <span className="min-w-0 break-words text-slate-300">Chauffeur service ({booking.days_count} days)</span>
+                  <strong className="shrink-0">{formatNaira(Number(booking.chauffeur_fee_kobo))}</strong>
+                </div>
+              )}
+              {Number(booking.promo_discount_kobo) > 0 && (
+                <div className="flex justify-between gap-4">
+                  <span className="min-w-0 break-words text-emerald-300">Promo {booking.promo_code ?? ""}</span>
+                  <strong className="shrink-0 text-emerald-300">-{formatNaira(Number(booking.promo_discount_kobo))}</strong>
+                </div>
+              )}
               <div className="flex items-end justify-between border-t border-white/15 pt-4">
                 <span className="text-slate-300">Total</span>
                 <strong className="text-3xl">{formatNaira(Number(booking.total_kobo))}</strong>
               </div>
+              {vehicle && Number(vehicle.caution_deposit ?? 0) > 0 && (
+                <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-3">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-slate-300">Refundable caution deposit</span>
+                    <strong>{formatNaira(Math.round(Number(vehicle.caution_deposit) * 100))}</strong>
+                  </div>
+                  <p className="mt-2 text-xs leading-5 text-slate-400">
+                    The deposit is held separately and is automatically released 24 hours after trip completion, unless an open dispute or damage claim requires further review.
+                  </p>
+                </div>
+              )}
             </div>
             {booking.status === "pending" && booking.payment_status === "unpaid" && booking.paystack_reference ? (
               <div className="mt-6">

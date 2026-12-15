@@ -1,8 +1,82 @@
 import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
+import type { Json } from "@/types/database";
 
 export type AdminAuthorization =
   | { ok: true; userId: string; admin: ReturnType<typeof createSupabaseAdminClient> }
   | { ok: false; status: number; error: string };
+
+export type BookingFinancialAmounts = {
+  grossAmount: number;
+  commissionAmount: number;
+  partnerNetAmount: number;
+  commissionRate: number;
+};
+
+/** Booking totals are stored in kobo; commission and partner net are stored in naira. */
+export function getBookingFinancialAmounts(input: {
+  totalKobo: number;
+  commissionRate: number;
+  commissionAmount: number;
+  partnerNetAmount: number;
+}): BookingFinancialAmounts {
+  const totalKobo = Number(input.totalKobo);
+  const requestedRate = Number(input.commissionRate);
+  const commissionRate =
+    Number.isFinite(requestedRate) && requestedRate > 0 && requestedRate <= 1
+      ? requestedRate
+      : 0.15;
+
+  if (!Number.isSafeInteger(totalKobo) || totalKobo < 0) {
+    throw new Error("Booking total is invalid.");
+  }
+
+  const storedCommissionKobo = Math.round(Number(input.commissionAmount) * 100);
+  const storedPartnerNetKobo = Math.round(Number(input.partnerNetAmount) * 100);
+  const expectedCommissionKobo = Math.round(totalKobo * commissionRate);
+  if (
+    Number.isSafeInteger(storedCommissionKobo) &&
+    Number.isSafeInteger(storedPartnerNetKobo) &&
+    storedCommissionKobo === expectedCommissionKobo &&
+    storedPartnerNetKobo === totalKobo - expectedCommissionKobo
+  ) {
+    return {
+      grossAmount: totalKobo / 100,
+      commissionAmount: storedCommissionKobo / 100,
+      partnerNetAmount: storedPartnerNetKobo / 100,
+      commissionRate,
+    };
+  }
+
+  const commissionKobo = Math.round(totalKobo * commissionRate);
+  return {
+    grossAmount: totalKobo / 100,
+    commissionAmount: commissionKobo / 100,
+    partnerNetAmount: (totalKobo - commissionKobo) / 100,
+    commissionRate,
+  };
+}
+
+export async function writeAdminAuditLog(
+  admin: ReturnType<typeof createSupabaseAdminClient>,
+  adminId: string,
+  action: string,
+  targetType: string,
+  targetId: string,
+  details: Json = {},
+): Promise<void> {
+  const { error } = await admin.from("admin_audit_logs").insert({
+    admin_id: adminId,
+    action,
+    target_type: targetType,
+    target_id: targetId,
+    details,
+  });
+
+  if (error) {
+    console.error("[admin:audit-log:error]", { action, targetType, targetId, error });
+    throw new Error("The admin action was applied, but its audit log could not be saved.");
+  }
+}
 
 export async function requireAdmin(request: Request): Promise<AdminAuthorization> {
   const authorization = request.headers.get("authorization") ?? "";

@@ -10,6 +10,7 @@ import type {
   ProfileRow,
   VehicleCategory,
   VehicleRow,
+  VehicleBlackoutDateRow,
   WithdrawalRow,
 } from "@/types/database";
 import type { CityZone } from "@/types/pricing";
@@ -22,6 +23,7 @@ type DashboardPayload = {
   withdrawals: WithdrawalRow[];
   disputes: DisputeRow[];
   disputeMessages: DisputeMessageRow[];
+  blackoutDates: VehicleBlackoutDateRow[];
 };
 
 type BankOption = {
@@ -119,6 +121,9 @@ export default function PartnerDashboardPage() {
   const [editCautionDeposit, setEditCautionDeposit] = useState("");
   const [editChauffeurRate, setEditChauffeurRate] = useState("");
   const [editLocation, setEditLocation] = useState("");
+  const [blackoutStartByVehicle, setBlackoutStartByVehicle] = useState<Record<string, string>>({});
+  const [blackoutEndByVehicle, setBlackoutEndByVehicle] = useState<Record<string, string>>({});
+  const [blackoutReasonByVehicle, setBlackoutReasonByVehicle] = useState<Record<string, string>>({});
 
   // Bank resolution & withdrawal state
   const [banks, setBanks] = useState<BankOption[]>([]);
@@ -404,6 +409,85 @@ export default function PartnerDashboardPage() {
     } else {
       const payload = (await response.json()) as { error?: string };
       setBannerError(payload.error ?? "Could not update vehicle.");
+    }
+  }
+
+  async function handleChauffeurToggle(vehicle: VehicleRow) {
+    if (!accessToken) return;
+    setBannerError(null);
+    const response = await fetch("/api/partner/vehicles", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        vehicleId: vehicle.id,
+        chauffeurAvailable: !vehicle.chauffeur_available,
+        chauffeurDailyRate: Number(vehicle.chauffeur_daily_fee ?? vehicle.chauffeur_daily_rate ?? 0),
+      }),
+    });
+    if (response.ok) {
+      setBannerSuccess("Chauffeur availability updated.");
+      await fetchDashboard(accessToken);
+    } else {
+      const payload = (await response.json()) as { error?: string };
+      setBannerError(payload.error ?? "Could not update chauffeur availability.");
+    }
+  }
+
+  async function handleAddBlackout(vehicleId: string) {
+    if (!accessToken) return;
+    const startDate = blackoutStartByVehicle[vehicleId] ?? "";
+    const endDate = blackoutEndByVehicle[vehicleId] ?? "";
+    if (!startDate || !endDate) {
+      setBannerError("Select both blackout start and end dates.");
+      return;
+    }
+    setBannerError(null);
+    const response = await fetch("/api/partner/vehicles", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        action: "add_blackout",
+        vehicleId,
+        startDate,
+        endDate,
+        reason: blackoutReasonByVehicle[vehicleId] ?? "",
+      }),
+    });
+    if (response.ok) {
+      setBannerSuccess("Vehicle blackout dates added.");
+      setBlackoutStartByVehicle((current) => ({ ...current, [vehicleId]: "" }));
+      setBlackoutEndByVehicle((current) => ({ ...current, [vehicleId]: "" }));
+      setBlackoutReasonByVehicle((current) => ({ ...current, [vehicleId]: "" }));
+      await fetchDashboard(accessToken);
+    } else {
+      const payload = (await response.json()) as { error?: string };
+      setBannerError(payload.error ?? "Could not add blackout dates.");
+    }
+  }
+
+  async function handleRemoveBlackout(vehicleId: string, blackoutId: string) {
+    if (!accessToken) return;
+    setBannerError(null);
+    const response = await fetch("/api/partner/vehicles", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ action: "remove_blackout", vehicleId, blackoutId }),
+    });
+    if (response.ok) {
+      setBannerSuccess("Blackout dates removed.");
+      await fetchDashboard(accessToken);
+    } else {
+      const payload = (await response.json()) as { error?: string };
+      setBannerError(payload.error ?? "Could not remove blackout dates.");
     }
   }
 
@@ -1033,6 +1117,85 @@ export default function PartnerDashboardPage() {
                         </div>
                       </div>
                     )}
+
+                    <div className="mt-3 rounded-xl border border-slate-200 p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs font-bold text-slate-700">Chauffeur service</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleChauffeurToggle(vehicle)}
+                          className={`rounded-full px-3 py-1 text-xs font-bold ${
+                            vehicle.chauffeur_available
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {vehicle.chauffeur_available ? "Enabled" : "Disabled"}
+                        </button>
+                      </div>
+
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          Start
+                          <input
+                            type="date"
+                            value={blackoutStartByVehicle[vehicle.id] ?? ""}
+                            onChange={(event) =>
+                              setBlackoutStartByVehicle((current) => ({ ...current, [vehicle.id]: event.target.value }))
+                            }
+                            className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                          />
+                        </label>
+                        <label className="text-[11px] font-semibold text-slate-600">
+                          End
+                          <input
+                            type="date"
+                            min={blackoutStartByVehicle[vehicle.id] ?? undefined}
+                            value={blackoutEndByVehicle[vehicle.id] ?? ""}
+                            onChange={(event) =>
+                              setBlackoutEndByVehicle((current) => ({ ...current, [vehicle.id]: event.target.value }))
+                            }
+                            className="mt-1 w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                          />
+                        </label>
+                      </div>
+                      <input
+                        type="text"
+                        value={blackoutReasonByVehicle[vehicle.id] ?? ""}
+                        onChange={(event) =>
+                          setBlackoutReasonByVehicle((current) => ({ ...current, [vehicle.id]: event.target.value }))
+                        }
+                        className="mt-2 w-full rounded border border-slate-300 px-2 py-1 text-xs"
+                        placeholder="Reason (optional)"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => void handleAddBlackout(vehicle.id)}
+                        className="mt-2 w-full rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        Add blackout period
+                      </button>
+
+                      <div className="mt-3 space-y-2">
+                        {data.blackoutDates
+                          .filter((blackout) => blackout.vehicle_id === vehicle.id)
+                          .map((blackout) => (
+                            <div key={blackout.id} className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-2 py-1.5 text-[11px]">
+                              <span className="min-w-0 break-words text-slate-600">
+                                {blackout.start_date} to {blackout.end_date}
+                                {blackout.reason ? ` · ${blackout.reason}` : ""}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleRemoveBlackout(vehicle.id, blackout.id)}
+                                className="shrink-0 font-bold text-rose-700"
+                              >
+                                Remove
+                              </button>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
                   </div>
 
                   <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-3">
