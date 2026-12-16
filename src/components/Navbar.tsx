@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ProfileRole } from "@/types/database";
 import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
@@ -17,6 +18,7 @@ function dashboardPath(role: ProfileRole) {
 }
 
 export function Navbar() {
+  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [user, setUser] = useState<NavUser | null>(null);
   const [authError, setAuthError] = useState("");
@@ -32,6 +34,16 @@ export function Navbar() {
     localStorage.setItem("drivehub-theme", nextDark ? "dark" : "light");
     setDarkMode(nextDark);
   }
+
+  useEffect(() => {
+    setOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    const handleHashChange = () => setOpen(false);
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -95,23 +107,46 @@ export function Navbar() {
   return (
     <nav className="sticky top-0 z-50 border-b border-white/10 bg-[var(--navy)] text-white">
       <div className="container-shell flex min-h-[76px] items-center justify-between gap-3">
-        <Link href="/" className="shrink-0 whitespace-nowrap text-xl font-black tracking-tight" aria-label="DriveHub home">
+        <Link
+          href="/"
+          className="shrink-0 whitespace-nowrap text-xl font-black tracking-tight"
+          aria-label="DriveHub home"
+          onClick={() => setOpen(false)}
+        >
           DRIVE<span className="text-[#F59E0B]">HUB</span>
         </Link>
-        <button
-          type="button"
-          className="shrink-0 rounded-lg border border-white/20 px-3 py-2 xl:hidden"
-          aria-expanded={open}
-          aria-label="Toggle navigation"
-          onClick={() => setOpen((value) => !value)}
+
+        <div
+          className={`${open ? "flex" : "hidden"} absolute left-0 top-full w-full flex-col gap-5 border-t border-white/10 bg-[#0F172A] px-5 py-5 xl:static xl:flex xl:w-auto xl:flex-row xl:flex-wrap xl:items-center xl:gap-5 xl:border-0 xl:p-0`}
         >
-          Menu
-        </button>
-        <div className={`${open ? "flex" : "hidden"} absolute left-0 top-full w-full flex-col gap-5 border-t border-white/10 bg-[#0F172A] px-5 py-5 xl:static xl:flex xl:w-auto xl:flex-row xl:flex-wrap xl:items-center xl:gap-5 xl:border-0 xl:p-0`}>
-          <Link className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]" href="/#services">Services</Link>
-          <Link className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]" href="/#fleet">Fleet</Link>
-          <Link className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]" href="/book">Book Now</Link>
-          <Link className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]" href="/#partners">Partner With Us</Link>
+          <Link
+            className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
+            href="/#services"
+            onClick={() => setOpen(false)}
+          >
+            Services
+          </Link>
+          <Link
+            className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
+            href="/#fleet"
+            onClick={() => setOpen(false)}
+          >
+            Fleet
+          </Link>
+          <Link
+            className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
+            href="/book"
+            onClick={() => setOpen(false)}
+          >
+            Book Now
+          </Link>
+          <Link
+            className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
+            href="/#partners"
+            onClick={() => setOpen(false)}
+          >
+            Partner With Us
+          </Link>
           <div className="flex flex-col gap-4 border-t border-white/10 pt-4 xl:flex-row xl:items-center xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0">
             {user ? (
               <>
@@ -137,8 +172,12 @@ export function Navbar() {
                     Log In <span aria-hidden="true">⌄</span>
                   </summary>
                   <div className="mt-3 flex flex-col gap-3 rounded-xl border border-white/10 bg-[#172338] p-4 xl:absolute xl:right-0 xl:top-full xl:z-10 xl:mt-4 xl:min-w-48 xl:shadow-xl">
-                    <Link href="/login" onClick={() => setOpen(false)}>Customer Login</Link>
-                    <Link href="/partner/login" onClick={() => setOpen(false)}>Partner Login</Link>
+                    <Link href="/login" onClick={() => setOpen(false)}>
+                      Customer Login
+                    </Link>
+                    <Link href="/partner/login" onClick={() => setOpen(false)}>
+                      Partner Login
+                    </Link>
                   </div>
                 </details>
                 <Link
@@ -157,15 +196,27 @@ export function Navbar() {
             </p>
           )}
         </div>
-        <button
-          type="button"
-          onClick={toggleTheme}
-          className="ml-2 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-lg hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-[#F59E0B]"
-          aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-          title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
-        >
-          <span aria-hidden="true">{darkMode ? "☀" : "☾"}</span>
-        </button>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/20 bg-white/10 text-lg hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-[#F59E0B]"
+            aria-label={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+            title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+          >
+            <span aria-hidden="true">{darkMode ? "☀" : "☾"}</span>
+          </button>
+          <button
+            type="button"
+            className="shrink-0 rounded-lg border border-white/20 px-3 py-2 xl:hidden"
+            aria-expanded={open}
+            aria-label="Toggle navigation"
+            onClick={() => setOpen((value) => !value)}
+          >
+            Menu
+          </button>
+        </div>
       </div>
       <a
         href="https://wa.me/2349038082709"
