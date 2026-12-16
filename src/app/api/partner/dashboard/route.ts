@@ -14,11 +14,28 @@ export async function GET(request: Request) {
   const admin = createSupabaseAdminClient();
 
   try {
-    const { data: fleetPartner } = await admin
-      .from("fleet_partners")
-      .select("*")
-      .eq("profile_id", userId)
-      .maybeSingle();
+    const [
+      { data: fleetPartner },
+      { data: wallet },
+      { data: withdrawals },
+    ] = await Promise.all([
+      admin
+        .from("fleet_partners")
+        .select("*")
+        .eq("profile_id", userId)
+        .maybeSingle(),
+      admin
+        .from("partner_wallets")
+        .select("*")
+        .eq("partner_id", userId)
+        .maybeSingle(),
+      admin
+        .from("withdrawals")
+        .select("*")
+        .eq("partner_id", userId)
+        .order("created_at", { ascending: false })
+        .limit(100),
+    ]);
 
     const vehiclesResult = fleetPartner
       ? await admin
@@ -26,19 +43,8 @@ export async function GET(request: Request) {
           .select("*")
           .eq("partner_id", fleetPartner.id)
           .order("created_at", { ascending: false })
+          .limit(100)
       : { data: [], error: null };
-
-    const { data: wallet } = await admin
-      .from("partner_wallets")
-      .select("*")
-      .eq("partner_id", userId)
-      .maybeSingle();
-
-    const { data: withdrawals } = await admin
-      .from("withdrawals")
-      .select("*")
-      .eq("partner_id", userId)
-      .order("created_at", { ascending: false });
 
     const vehicleIds = (vehiclesResult.data ?? []).map((v) => v.id);
     const { data: blackoutDates } =

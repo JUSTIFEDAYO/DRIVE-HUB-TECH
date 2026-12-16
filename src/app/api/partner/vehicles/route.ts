@@ -31,6 +31,12 @@ export async function POST(request: Request) {
   }
 
   const { userId, email, profile } = auth.partner;
+  if (profile.verification_status !== "verified") {
+    return NextResponse.json(
+      { error: "Your partner documents must be verified by an admin before uploading vehicles." },
+      { status: 403 },
+    );
+  }
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;

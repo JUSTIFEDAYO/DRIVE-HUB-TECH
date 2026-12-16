@@ -140,6 +140,10 @@ export async function GET(request: Request) {
         disputes: disputeCount.count ?? 0,
         withdrawals: withdrawalCount.count ?? 0,
       },
+      accountCounts: {
+        users: profiles.filter((p) => p.role === "user").length,
+        partners: profiles.filter((p) => p.role === "partner").length,
+      },
       promoCodes: promoCodesResult.data ?? [],
     });
   } catch {
