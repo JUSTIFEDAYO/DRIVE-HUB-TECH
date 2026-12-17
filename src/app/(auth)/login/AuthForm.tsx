@@ -96,7 +96,7 @@ export function AuthForm({
         if (data.session) {
           setMessage(
             accountType === "partner"
-              ? "Account and partner application created. Your profile remains a customer account until an administrator approves partner access."
+              ? "Partner account created! You can now access your Partner Portal to submit your KYC documents for verification."
               : "Account created. You can now sign in.",
           );
         } else {

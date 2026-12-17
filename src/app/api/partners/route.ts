@@ -32,15 +32,24 @@ export async function POST(request: Request) {
   }
 
   try {
+    const normalizedEmail = body.email.trim().toLowerCase();
     const supabase = createSupabaseAdminClient();
+
+    const { data: matchingProfile } = await supabase
+      .from("profiles")
+      .select("id")
+      .eq("email", normalizedEmail)
+      .maybeSingle();
+
     const { data: partner, error } = await supabase
       .from("fleet_partners")
       .insert({
         company_name: body.companyName.trim(),
         contact_name: body.contactName.trim(),
         phone: body.phone.trim(),
-        email: body.email.trim().toLowerCase(),
+        email: normalizedEmail,
         city: body.city,
+        profile_id: matchingProfile?.id ?? null,
         is_verified: false,
       })
       .select("id, company_name, city, is_verified, created_at")
@@ -51,6 +60,17 @@ export async function POST(request: Request) {
     }
     if (error || !partner) {
       return NextResponse.json({ error: "Could not submit the partner application." }, { status: 500 });
+    }
+
+    if (matchingProfile?.id) {
+      await supabase
+        .from("profiles")
+        .update({
+          role: "partner",
+          business_name: body.companyName.trim(),
+          verification_status: "unverified",
+        })
+        .eq("id", matchingProfile.id);
     }
 
     return NextResponse.json({ partner }, { status: 201 });
