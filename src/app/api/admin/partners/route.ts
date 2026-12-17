@@ -270,9 +270,13 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Profile approval could not be completed because fleet verification failed." }, { status: 500 });
     }
 
-    await writeAdminAuditLog(auth.admin, auth.userId, "partner_application_approved", "profile", profileId, {
-      fleetPartnerId: application.id,
-    });
+    try {
+      await writeAdminAuditLog(auth.admin, auth.userId, "partner_application_approved", "profile", profileId, {
+        fleetPartnerId: application.id,
+      });
+    } catch (auditError) {
+      console.error("[admin/partners] Non-blocking audit log error:", auditError);
+    }
 
     return NextResponse.json({ success: true, profileId, fleetPartnerId: application.id });
   } catch {

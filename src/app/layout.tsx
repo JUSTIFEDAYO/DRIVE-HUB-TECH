@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import Script from "next/script";
 import "./globals.css";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { ThemeInit } from "@/components/ThemeInit";
 
 export const metadata: Metadata = {
   title: "DriveHub | Executive Mobility Across Akure & Ondo City",
@@ -16,9 +16,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body>
-        <Script id="drivehub-theme-init" strategy="beforeInteractive">
-          {`(function(){try{var t=localStorage.getItem("drivehub-theme");if(t==="dark"||(t!=="light"&&window.matchMedia("(prefers-color-scheme: dark)").matches)){document.documentElement.classList.add("dark")}}catch(e){}})();`}
-        </Script>
+        <ThemeInit />
         <Navbar />
         <main>{children}</main>
         <Footer />

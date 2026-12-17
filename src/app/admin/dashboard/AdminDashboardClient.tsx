@@ -29,6 +29,9 @@ type AdminOverviewData = {
     disputes: number;
     withdrawals: number;
   };
+  accountCounts?: { users: number; partners: number };
+  totalVehicles?: number;
+  vehicles?: Array<{ id: string; name: string; category: string; plate_number: string; daily_rate_kobo: number; is_verified: boolean; is_available: boolean; partner: { id: string; company_name: string; email: string } | null }>;
   promoCodes: PromoCodeRow[];
 };
 type DepositCandidate = {

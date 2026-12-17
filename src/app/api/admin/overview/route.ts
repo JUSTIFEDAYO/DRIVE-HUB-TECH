@@ -58,9 +58,10 @@ export async function GET(request: Request) {
       promoCodesResult,
       bookingRowsResult,
       walletRowsResult,
+      allVehiclesResult,
     ] = await Promise.all([
       admin.from("profiles").select("id, email, role, verification_status, business_name").limit(5000),
-      admin.from("fleet_partners").select("id, profile_id, email, is_verified").limit(5000),
+      admin.from("fleet_partners").select("id, profile_id, company_name, email, is_verified").limit(5000),
       admin
         .from("profiles")
         .select("id", { count: "exact", head: true })
@@ -79,6 +80,11 @@ export async function GET(request: Request) {
       admin.from("promo_codes").select("*").order("created_at", { ascending: false }).limit(500),
       loadBookingFinancialRows(admin),
       loadWalletRows(admin),
+      admin
+        .from("vehicles")
+        .select("id, name, category, plate_number, daily_rate_kobo, is_verified, is_available, partner_id, created_at")
+        .order("created_at", { ascending: false })
+        .limit(500),
     ]);
 
     if (
@@ -144,6 +150,16 @@ export async function GET(request: Request) {
         users: profiles.filter((p) => p.role === "user").length,
         partners: profiles.filter((p) => p.role === "partner").length,
       },
+      totalVehicles: (allVehiclesResult.data ?? []).length,
+      vehicles: (allVehiclesResult.data ?? []).map((vehicle) => {
+        const partner = (partnersResult.data ?? []).find((p) => p.id === vehicle.partner_id) ?? null;
+        return {
+          ...vehicle,
+          partner: partner
+            ? { id: partner.id, company_name: partner.company_name, email: partner.email }
+            : null,
+        };
+      }),
       promoCodes: promoCodesResult.data ?? [],
     });
   } catch {
