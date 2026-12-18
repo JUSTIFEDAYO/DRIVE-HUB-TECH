@@ -24,6 +24,7 @@ const ADDONS: readonly AddonCode[] = [
   "child_seat",
   "fuel_full_tank",
 ];
+const PENDING_HOLD_MS = 30 * 60 * 1000;
 
 type BookingRequest = {
   customerName: string;
@@ -120,37 +121,38 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Chauffeur-driven service is unavailable for this vehicle." }, { status: 400 });
     }
 
-    const [confirmedBookings, paidBookings, blackoutDates] = await Promise.all([
+    const [overlappingBookings, blackoutDates] = await Promise.all([
       supabase
         .from("bookings")
-        .select("id")
+        .select("id, status, payment_status, created_at")
         .eq("vehicle_id", input.vehicleId)
-        .in("status", ["confirmed", "in_progress", "completed"])
-        .lte("start_date", input.endDate)
-        .gte("end_date", input.startDate),
-      supabase
-        .from("bookings")
-        .select("id")
-        .eq("vehicle_id", input.vehicleId)
-        .eq("payment_status", "paid")
-        .lte("start_date", input.endDate)
-        .gte("end_date", input.startDate),
+        .in("status", ["confirmed", "in_progress", "pending"])
+        .lt("start_date", input.endDate)
+        .gt("end_date", input.startDate),
       supabase
         .from("vehicle_blackout_dates")
         .select("id")
         .eq("vehicle_id", input.vehicleId)
-        .lte("start_date", input.endDate)
-        .gte("end_date", input.startDate),
+        .lt("start_date", input.endDate)
+        .gt("end_date", input.startDate),
     ]);
-    if (
-      (confirmedBookings.data?.length ?? 0) > 0 ||
-      (paidBookings.data?.length ?? 0) > 0 ||
-      (blackoutDates.data?.length ?? 0) > 0
-    ) {
-      return NextResponse.json(
-        { error: "Those dates overlap a confirmed booking or vehicle blackout period." },
-        { status: 409 },
-      );
+    if (overlappingBookings.error || blackoutDates.error) {
+      console.error("Booking availability check failed:", overlappingBookings.error ?? blackoutDates.error);
+      return NextResponse.json({ error: "Could not verify vehicle availability for those dates." }, { status: 500 });
+    }
+    const pendingCutoff = Date.now() - PENDING_HOLD_MS;
+    const blockingBooking = (overlappingBookings.data ?? []).find((booking) =>
+      booking.status === "confirmed" || booking.status === "in_progress" ||
+      (booking.status === "pending" && (
+        booking.payment_status === "paid" ||
+        (booking.payment_status === "unpaid" && Date.parse(booking.created_at) >= pendingCutoff)
+      )),
+    );
+    if (blockingBooking) {
+      return NextResponse.json({ error: "The selected vehicle already has an active booking that overlaps those dates." }, { status: 409 });
+    }
+    if ((blackoutDates.data?.length ?? 0) > 0) {
+      return NextResponse.json({ error: "The selected vehicle is blocked out for part of those dates." }, { status: 409 });
     }
 
     const { data: partner, error: partnerError } = await supabase

@@ -141,6 +141,7 @@ export function BookingConfigurator({
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Could not create booking.");
+      window.dispatchEvent(new Event("drivehub:booking-created"));
       router.push(`/checkout/${data.bookingId}`);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Could not create booking.");

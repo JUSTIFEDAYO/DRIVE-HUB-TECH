@@ -204,10 +204,13 @@ export default function DashboardClient() {
     const refreshWhenVisible = () => {
       if (document.visibilityState === "visible") void loadDashboard();
     };
+    const refreshAfterBooking = () => void loadDashboard();
     window.addEventListener("focus", refreshWhenVisible);
+    window.addEventListener("drivehub:booking-created", refreshAfterBooking);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       window.removeEventListener("focus", refreshWhenVisible);
+      window.removeEventListener("drivehub:booking-created", refreshAfterBooking);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [loadDashboard]);
