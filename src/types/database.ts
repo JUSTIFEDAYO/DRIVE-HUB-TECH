@@ -175,8 +175,12 @@ export type DisputeMessageRow = Record<string, unknown> & {
   id: string;
   dispute_id: string;
   sender_id: string;
+  sender_role?: string | null;
   message: string;
   evidence_url: string | null;
+  attachment_url?: string | null;
+  attachment_name?: string | null;
+  attachment_type?: string | null;
   created_at: string;
 };
 

@@ -1026,7 +1026,7 @@ export default function PartnerDashboardPage() {
                   <input
                     type="file"
                     multiple
-                    accept="image/*"
+                    accept="image/*,application/pdf,.doc,.docx,video/*"
                     onChange={(e) => setVehicleFiles((prev) => [...prev, ...Array.from(e.target.files ?? [])])}
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                   />
@@ -1453,7 +1453,7 @@ export default function PartnerDashboardPage() {
                                 rel="noreferrer"
                                 className="mt-1 inline-block text-xs font-semibold text-[#F59E0B] underline"
                               >
-                                View Evidence
+                                Download / View Attachment
                               </a>
                             )}
                           </div>
@@ -1476,7 +1476,7 @@ export default function PartnerDashboardPage() {
                       />
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/*,application/pdf,.doc,.docx,video/*"
                         onChange={(e) =>
                           setReplyFileByDispute((prev) => ({
                             ...prev,
