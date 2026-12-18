@@ -71,6 +71,7 @@ export type VehicleRow = Record<string, unknown> & {
   home_zone: CityZone;
   is_verified: boolean;
   is_available: boolean;
+  is_suspended: boolean;
   image_url: string | null;
   caution_deposit: number;
   chauffeur_daily_rate: number;
@@ -235,6 +236,18 @@ export type BroadcastMessageRow = Record<string, unknown> & {
   created_at: string;
 };
 
+export type PartnerSupportMessageRow = Record<string, unknown> & {
+  id: string;
+  partner_id: string;
+  sender_id: string;
+  sender_role: "partner" | "admin";
+  message: string;
+  attachment_path: string | null;
+  attachment_name: string | null;
+  attachment_type: string | null;
+  created_at: string;
+};
+
 export interface Database {
   public: {
     Tables: {
@@ -300,6 +313,10 @@ export interface Database {
       broadcast_messages: TableDefinition<
         BroadcastMessageRow,
         "admin_id" | "audience" | "subject" | "body"
+      >;
+      partner_support_messages: TableDefinition<
+        PartnerSupportMessageRow,
+        "partner_id" | "sender_id" | "sender_role" | "message"
       >;
     };
     Views: Record<string, never>;

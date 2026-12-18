@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import type { ProfileRole } from "@/types/database";
 import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
@@ -18,7 +17,6 @@ function dashboardPath(role: ProfileRole) {
 }
 
 export function Navbar() {
-  const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [user, setUser] = useState<NavUser | null>(null);
   const [authError, setAuthError] = useState("");
@@ -34,10 +32,6 @@ export function Navbar() {
     localStorage.setItem("drivehub-theme", nextDark ? "dark" : "light");
     setDarkMode(nextDark);
   }
-
-  useEffect(() => {
-    setOpen(false);
-  }, [pathname]);
 
   useEffect(() => {
     const handleHashChange = () => setOpen(false);
@@ -117,7 +111,7 @@ export function Navbar() {
         </Link>
 
         <div
-          className={`${open ? "flex" : "hidden"} absolute left-0 top-full w-full flex-col gap-5 border-t border-white/10 bg-[#0F172A] px-5 py-5 xl:static xl:flex xl:w-auto xl:flex-row xl:flex-wrap xl:items-center xl:gap-5 xl:border-0 xl:p-0`}
+          className={`${open ? "flex" : "hidden"} absolute left-0 top-full w-full flex-col gap-5 border-t border-white/10 bg-[#0F172A] px-5 py-5 md:static md:flex md:w-auto md:flex-row md:flex-nowrap md:items-center md:gap-3 md:border-0 md:p-0`}
         >
           <Link
             className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
@@ -147,7 +141,7 @@ export function Navbar() {
           >
             Partner With Us
           </Link>
-          <div className="flex flex-col gap-4 border-t border-white/10 pt-4 xl:flex-row xl:items-center xl:border-l xl:border-t-0 xl:pl-5 xl:pt-0">
+          <div className="flex flex-col gap-3 border-t border-white/10 pt-4 md:flex-row md:items-center md:gap-2 md:border-l md:border-t-0 md:pl-3 md:pt-0">
             {user ? (
               <>
                 <Link
@@ -171,7 +165,7 @@ export function Navbar() {
                   <summary className="cursor-pointer list-none whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]">
                     Log In <span aria-hidden="true">⌄</span>
                   </summary>
-                  <div className="mt-3 flex flex-col gap-3 rounded-xl border border-white/10 bg-[#172338] p-4 xl:absolute xl:right-0 xl:top-full xl:z-10 xl:mt-4 xl:min-w-48 xl:shadow-xl">
+                  <div className="mt-3 flex flex-col gap-3 rounded-xl border border-white/10 bg-[#172338] p-4 md:absolute md:right-0 md:top-full md:z-10 md:mt-4 md:min-w-48 md:shadow-xl">
                     <Link href="/login" onClick={() => setOpen(false)}>
                       Customer Login
                     </Link>
@@ -209,7 +203,7 @@ export function Navbar() {
           </button>
           <button
             type="button"
-            className="shrink-0 rounded-lg border border-white/20 px-3 py-2 xl:hidden"
+            className="shrink-0 rounded-lg border border-white/20 px-3 py-2 md:hidden"
             aria-expanded={open}
             aria-label="Toggle navigation"
             onClick={() => setOpen((value) => !value)}

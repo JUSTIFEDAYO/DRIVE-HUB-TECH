@@ -62,6 +62,7 @@ export function FleetSection({
         .from("vehicles")
         .select("*")
         .eq("is_verified", true)
+        .eq("is_available", true)
         .order("created_at", { ascending: false });
 
       if (!active) return;

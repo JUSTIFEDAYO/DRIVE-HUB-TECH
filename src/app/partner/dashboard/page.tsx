@@ -27,12 +27,23 @@ type DashboardPayload = {
   blackoutDates: VehicleBlackoutDateRow[];
 };
 
+type PartnerSupportMessage = {
+  id: string;
+  partner_id: string;
+  sender_id: string;
+  sender_role: "partner" | "admin";
+  message: string;
+  attachment_name: string | null;
+  attachmentUrl: string | null;
+  created_at: string;
+};
+
 type BankOption = {
   name: string;
   code: string;
 };
 
-type TabKey = "overview" | "fleet" | "wallet" | "disputes";
+type TabKey = "overview" | "fleet" | "wallet" | "disputes" | "support";
 
 const CATEGORY_OPTIONS: Array<{ value: VehicleCategory; label: string }> = [
   { value: "standard_sedan", label: "Standard Sedan" },
@@ -87,8 +98,13 @@ export default function PartnerDashboardPage() {
   const [authError, setAuthError] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<TabKey>("overview");
+  const [activeTab, setActiveTab] = useState<TabKey>("fleet");
   const [data, setData] = useState<DashboardPayload | null>(null);
+  const [supportMessages, setSupportMessages] = useState<PartnerSupportMessage[]>([]);
+  const [supportMessage, setSupportMessage] = useState("");
+  const [supportAttachment, setSupportAttachment] = useState<File | null>(null);
+  const [supportSending, setSupportSending] = useState(false);
+  const [supportRefresh, setSupportRefresh] = useState(0);
   const [loading, setLoading] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
@@ -199,6 +215,32 @@ export default function PartnerDashboardPage() {
   }, [fetchDashboard, supabase]);
 
   useEffect(() => {
+    if (!accessToken || activeTab !== "support") return;
+    let active = true;
+    async function loadMessages() {
+      try {
+        const response = await fetch("/api/partner/support", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        });
+        const payload = (await response.json()) as {
+          messages?: PartnerSupportMessage[];
+          error?: string;
+        };
+        if (!response.ok) throw new Error(payload.error ?? "Could not load support messages.");
+        if (active) setSupportMessages(payload.messages ?? []);
+      } catch (error) {
+        if (active) setBannerError(error instanceof Error ? error.message : "Could not load support messages.");
+      }
+    }
+    void loadMessages();
+    const interval = window.setInterval(() => void loadMessages(), 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [accessToken, activeTab, supportRefresh]);
+
+  useEffect(() => {
     fetch("/api/paystack/resolve-bank?action=banks")
       .then((res) => res.json())
       .then((payload: { banks?: BankOption[] }) => {
@@ -221,6 +263,33 @@ export default function PartnerDashboardPage() {
       setAuthError(error.message);
     }
     setAuthLoading(false);
+  }
+
+  async function handleSupportMessage(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!accessToken || !supportMessage.trim()) return;
+    setSupportSending(true);
+    setBannerError(null);
+    const form = new FormData();
+    form.set("message", supportMessage.trim());
+    if (supportAttachment) form.set("attachment", supportAttachment);
+    try {
+      const response = await fetch("/api/partner/support", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: form,
+      });
+      const payload = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Could not send support message.");
+      setSupportMessage("");
+      setSupportAttachment(null);
+      setBannerSuccess("Your message was sent to Admin.");
+      setSupportRefresh((value) => value + 1);
+    } catch (error) {
+      setBannerError(error instanceof Error ? error.message : "Could not send support message.");
+    } finally {
+      setSupportSending(false);
+    }
   }
 
   async function handleSignOut() {
@@ -718,10 +787,11 @@ export default function PartnerDashboardPage() {
         <nav className="mx-auto flex max-w-7xl gap-2 overflow-x-auto px-4 pb-3 sm:px-6">
           {(
             [
-              { key: "overview", label: "Onboarding & KYC" },
+              { key: "overview", label: "Overview" },
               { key: "fleet", label: `Fleet (${data?.vehicles.length ?? 0})` },
               { key: "wallet", label: "Wallet & Payouts" },
               { key: "disputes", label: `Disputes (${data?.disputes.length ?? 0})` },
+              { key: "support", label: "Admin Support" },
             ] as const
           ).map((tab) => (
             <button
@@ -772,6 +842,11 @@ export default function PartnerDashboardPage() {
                 </div>
               )}
 
+              {data.profile.verification_status === "verified" ? (
+                <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-semibold text-emerald-800">
+                  Your partner account is verified and active.
+                </div>
+              ) : (
               <form onSubmit={handleKycSubmit} className="mt-5 space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
@@ -841,6 +916,7 @@ export default function PartnerDashboardPage() {
                   {kycSubmitting ? "Submitting..." : "Submit for Verification"}
                 </button>
               </form>
+              )}
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -877,6 +953,19 @@ export default function PartnerDashboardPage() {
 
         {data && activeTab === "fleet" && (
           <section className="space-y-6">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {[
+                { label: "Fleet vehicles", value: data.vehicles.length },
+                { label: "Available vehicles", value: data.vehicles.filter((vehicle) => vehicle.is_available && !vehicle.is_suspended).length },
+                { label: "Available earnings", value: formatNgn(Number(data.wallet.available_balance)) },
+                { label: "Pending payout", value: formatNgn(Number(data.wallet.pending_balance)) },
+              ].map((item) => (
+                <article key={item.label} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <p className="text-xs font-bold uppercase tracking-wide text-slate-600">{item.label}</p>
+                  <p className="mt-2 text-xl font-extrabold text-slate-900">{item.value}</p>
+                </article>
+              ))}
+            </div>
             {data.profile.verification_status !== "verified" ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-5 shadow-sm">
                 <h2 className="text-lg font-bold text-amber-900">Document Verification Required</h2>
@@ -1285,8 +1374,8 @@ export default function PartnerDashboardPage() {
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                   >
                     <option value="">Select bank...</option>
-                    {banks.map((b) => (
-                      <option key={b.code} value={b.code}>
+                    {banks.map((b, index) => (
+                      <option key={`${b.code}-${b.name}-${index}`} value={b.code}>
                         {b.name}
                       </option>
                     ))}
@@ -1458,6 +1547,7 @@ export default function PartnerDashboardPage() {
                                 Download / View Attachment
                               </a>
                             )}
+
                           </div>
                         ))
                       )}
@@ -1500,6 +1590,49 @@ export default function PartnerDashboardPage() {
                 );
               })
             )}
+          </section>
+        )}
+
+        {data && activeTab === "support" && (
+          <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+            <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Direct messages with Admin</h2>
+                <p className="mt-1 text-sm text-slate-700">Send a private support request and follow replies here.</p>
+              </div>
+              {supportMessages.length === 0 ? (
+                <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-700">No messages yet. Send a message to start the conversation.</p>
+              ) : supportMessages.map((message) => (
+                <article key={message.id} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex items-center justify-between gap-3">
+                    <strong className={message.sender_role === "admin" ? "text-emerald-800" : "text-slate-900"}>
+                      {message.sender_role === "admin" ? "Admin" : "You"}
+                    </strong>
+                    <time className="text-xs text-slate-600">{new Date(message.created_at).toLocaleString()}</time>
+                  </div>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate-800">{message.message}</p>
+                  {message.attachmentUrl && (
+                    <a href={message.attachmentUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-sm font-semibold text-amber-800 underline">
+                      View {message.attachment_name ?? "attachment"}
+                    </a>
+                  )}
+                </article>
+              ))}
+            </div>
+            <form onSubmit={handleSupportMessage} className="h-fit space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 className="font-bold text-slate-900">Message Admin</h3>
+              <label className="block text-sm font-semibold text-slate-800">
+                Message
+                <textarea value={supportMessage} onChange={(event) => setSupportMessage(event.target.value)} rows={5} maxLength={2000} required className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal text-slate-900" />
+              </label>
+              <label className="block text-sm font-semibold text-slate-800">
+                Attachment (PDF or image, up to 10 MB)
+                <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setSupportAttachment(event.target.files?.[0] ?? null)} className="mt-1 block w-full text-xs" />
+              </label>
+              <button type="submit" disabled={supportSending || !supportMessage.trim()} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+                {supportSending ? "Sending…" : "Send to Admin"}
+              </button>
+            </form>
           </section>
         )}
       </main>

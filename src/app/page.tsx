@@ -51,7 +51,8 @@ export default async function HomePage() {
     const { count, error } = await supabase
       .from("vehicles")
       .select("id", { count: "exact", head: true })
-      .eq("is_verified", true);
+      .eq("is_verified", true)
+      .eq("is_available", true);
     if (!error && count !== null) verifiedVehicleCount = count;
   } catch {
     verifiedVehicleCount = vehicles.length;
@@ -157,7 +158,7 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <section id="partners" className="bg-[#F8FAFC] py-20">
+      <section id="partners" className="scroll-mt-24 bg-[#F8FAFC] py-20">
         <div className="container-shell grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
           <div>
             <p className="section-kicker">Fleet partner onboarding</p>

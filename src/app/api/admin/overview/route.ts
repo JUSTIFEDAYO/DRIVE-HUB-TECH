@@ -44,6 +44,14 @@ export async function GET(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
+  const queryErrors: string[] = [];
+  function recordError(name: string, error: { message: string } | null | undefined) {
+    if (!error) return;
+    const detail = `${name}: ${error.message}`;
+    queryErrors.push(detail);
+    console.error(`[admin/overview] ${detail}`);
+  }
+
   try {
     const admin = auth.admin;
     const [
@@ -58,6 +66,11 @@ export async function GET(request: Request) {
       promoCodesResult,
       bookingRowsResult,
       walletRowsResult,
+      customerAccountCount,
+      partnerAccountCount,
+      totalVehicleCount,
+      verifiedVehicleCount,
+      rejectedVehicleCount,
       allVehiclesResult,
     ] = await Promise.all([
       admin.from("profiles").select("id, email, role, verification_status, business_name").limit(5000),
@@ -80,24 +93,55 @@ export async function GET(request: Request) {
       admin.from("promo_codes").select("*").order("created_at", { ascending: false }).limit(500),
       loadBookingFinancialRows(admin),
       loadWalletRows(admin),
+      admin.from("profiles").select("id", { count: "exact", head: true }).eq("role", "user"),
+      admin.from("profiles").select("id", { count: "exact", head: true }).eq("role", "partner"),
+      admin.from("vehicles").select("id", { count: "exact", head: true }),
+      admin.from("vehicles").select("id", { count: "exact", head: true }).eq("is_verified", true),
+      admin.from("vehicles").select("id", { count: "exact", head: true }).not("rejection_reason", "is", null),
       admin
         .from("vehicles")
-        .select("id, name, category, plate_number, daily_rate_kobo, is_verified, is_available, rejection_reason, partner_id, created_at")
+        .select("id, name, category, plate_number, daily_rate_kobo, is_verified, is_available, is_suspended, rejection_reason, partner_id, created_at")
         .order("created_at", { ascending: false })
         .limit(500),
     ]);
 
-    if (
-      profilesResult.error || partnersResult.error || customerKycCount.error || vehicleQueueCount.error ||
-      disputeCount.error || withdrawalCount.error || completedCount.error || activeVehicleCount.error ||
-      promoCodesResult.error || bookingRowsResult.error || walletRowsResult.error
-    ) {
-      console.error("[admin/overview] Query errors:", { profiles: profilesResult.error, partners: partnersResult.error, customerKyc: customerKycCount.error, vehicleQueue: vehicleQueueCount.error, disputes: disputeCount.error, withdrawals: withdrawalCount.error, completed: completedCount.error, activeVehicles: activeVehicleCount.error, promoCodes: promoCodesResult.error, bookings: bookingRowsResult.error, wallets: walletRowsResult.error, allVehicles: allVehiclesResult.error });
-      return NextResponse.json({ error: "Could not load admin overview data." }, { status: 500 });
+    recordError("profiles", profilesResult.error);
+    recordError("fleet partners", partnersResult.error);
+    recordError("customer KYC count", customerKycCount.error);
+    recordError("vehicle verification count", vehicleQueueCount.error);
+    recordError("dispute count", disputeCount.error);
+    recordError("withdrawal count", withdrawalCount.error);
+    recordError("completed booking count", completedCount.error);
+    recordError("active vehicle count", activeVehicleCount.error);
+    recordError("promo codes", promoCodesResult.error);
+    recordError("booking financial rows", bookingRowsResult.error);
+    recordError("partner wallet rows", walletRowsResult.error);
+    recordError("customer account count", customerAccountCount.error);
+    recordError("partner account count", partnerAccountCount.error);
+    recordError("total vehicle count", totalVehicleCount.error);
+    recordError("verified vehicle count", verifiedVehicleCount.error);
+    recordError("rejected vehicle count", rejectedVehicleCount.error);
+    recordError("vehicle inventory", allVehiclesResult.error);
+
+    let inventoryRows = allVehiclesResult.data ?? [];
+    if (allVehiclesResult.error?.message.toLowerCase().includes("is_suspended")) {
+      const legacyInventory = await admin
+        .from("vehicles")
+        .select("id, name, category, plate_number, daily_rate_kobo, is_verified, is_available, rejection_reason, partner_id, created_at")
+        .order("created_at", { ascending: false })
+        .limit(500);
+      recordError("vehicle inventory compatibility query", legacyInventory.error);
+      if (!legacyInventory.error) {
+        inventoryRows = (legacyInventory.data ?? []).map((vehicle) => ({
+          ...vehicle,
+          is_suspended: false,
+        }));
+      }
     }
 
     const profiles = profilesResult.data ?? [];
-    const unverifiedPartners = (partnersResult.data ?? []).filter((partner) => !partner.is_verified);
+    const partnerRows = partnersResult.data ?? [];
+    const unverifiedPartners = partnerRows.filter((partner) => !partner.is_verified);
     const relevantProfiles = profiles.filter((profile) => {
       const hasFleetApplication = unverifiedPartners.some(
         (partner) => partner.profile_id === profile.id ||
@@ -117,14 +161,20 @@ export async function GET(request: Request) {
     let commissionEarnedCents = 0;
     for (const booking of bookingRowsResult.rows ?? []) {
       if (booking.payment_status !== "paid") continue;
-      grossBookingValueKobo += Number(booking.total_kobo);
-      const amounts = getBookingFinancialAmounts({
-        totalKobo: Number(booking.total_kobo),
-        commissionRate: Number(booking.commission_rate),
-        commissionAmount: Number(booking.commission_amount),
-        partnerNetAmount: Number(booking.partner_net_amount),
-      });
-      commissionEarnedCents += Math.round(amounts.commissionAmount * 100);
+      try {
+        grossBookingValueKobo += Number(booking.total_kobo);
+        const amounts = getBookingFinancialAmounts({
+          totalKobo: Number(booking.total_kobo),
+          commissionRate: Number(booking.commission_rate),
+          commissionAmount: Number(booking.commission_amount),
+          partnerNetAmount: Number(booking.partner_net_amount),
+        });
+        commissionEarnedCents += Math.round(amounts.commissionAmount * 100);
+      } catch (error) {
+        recordError("booking financial calculation", {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
 
     const pendingPayoutCents = (walletRowsResult.rows ?? []).reduce(
@@ -148,12 +198,18 @@ export async function GET(request: Request) {
         withdrawals: withdrawalCount.count ?? 0,
       },
       accountCounts: {
-        users: profiles.filter((p) => p.role === "user").length,
-        partners: profiles.filter((p) => p.role === "partner").length,
+        customers: customerAccountCount.count ?? 0,
+        partners: partnerAccountCount.count ?? 0,
       },
-      totalVehicles: (allVehiclesResult.data ?? []).length,
-      vehicles: (allVehiclesResult.data ?? []).map((vehicle) => {
-        const partner = (partnersResult.data ?? []).find((p) => p.id === vehicle.partner_id) ?? null;
+      vehicleCounts: {
+        total: totalVehicleCount.count ?? 0,
+        verified: verifiedVehicleCount.count ?? 0,
+        pending: vehicleQueueCount.count ?? 0,
+        rejected: rejectedVehicleCount.count ?? 0,
+      },
+      totalVehicles: totalVehicleCount.count ?? 0,
+      vehicles: inventoryRows.map((vehicle) => {
+        const partner = partnerRows.find((p) => p.id === vehicle.partner_id) ?? null;
         return {
           ...vehicle,
           partner: partner
@@ -162,8 +218,25 @@ export async function GET(request: Request) {
         };
       }),
       promoCodes: promoCodesResult.data ?? [],
+      partialErrors: queryErrors,
     });
-  } catch {
-    return NextResponse.json({ error: "Could not load admin overview data." }, { status: 500 });
+  } catch (error) {
+    console.error("[admin/overview] Unexpected aggregation failure:", error);
+    return NextResponse.json({
+      metrics: {
+        grossBookingValueKobo: 0,
+        platformCommissionEarned: 0,
+        pendingPartnerPayouts: 0,
+        completedBookings: 0,
+        activeVehicles: 0,
+      },
+      pendingCounts: { partners: 0, customerKyc: 0, vehicles: 0, disputes: 0, withdrawals: 0 },
+      accountCounts: { customers: 0, partners: 0 },
+      vehicleCounts: { total: 0, verified: 0, pending: 0, rejected: 0 },
+      totalVehicles: 0,
+      vehicles: [],
+      promoCodes: [],
+      partialErrors: [error instanceof Error ? error.message : String(error)],
+    });
   }
 }

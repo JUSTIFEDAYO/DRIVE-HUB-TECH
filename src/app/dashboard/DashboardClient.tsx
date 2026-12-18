@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
 import { InactivityLogout } from "@/components/InactivityLogout";
+import { FleetSection } from "@/components/fleet/FleetSection";
 import type {
   BookingRow,
   DisputeMessageRow,
@@ -23,6 +24,8 @@ type BookingView = BookingRow & {
   messages: MessageView[];
   review: ReviewRow | null;
 };
+
+const EMPTY_VEHICLES: VehicleRow[] = [];
 
 function formatKobo(amount: number) {
   return `₦${(amount / 100).toLocaleString("en-NG", {
@@ -57,6 +60,7 @@ export default function DashboardClient() {
   const [error, setError] = useState("");
   const [kycBusy, setKycBusy] = useState(false);
   const [kycMessage, setKycMessage] = useState("");
+  const [showKyc, setShowKyc] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     setError("");
@@ -308,12 +312,44 @@ export default function DashboardClient() {
               Track your bookings, payment status, self-drive verification, and support conversations.
             </p>
           </div>
-          <Link href="/book" className="rounded-xl bg-amber-500 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-400">
-            Book a vehicle
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/book" className="rounded-xl bg-amber-500 px-5 py-3 text-sm font-bold text-slate-950 transition hover:bg-amber-400">
+              Book a vehicle
+            </Link>
+            {profile?.verification_status === "verified" ? (
+              <span className="inline-flex items-center rounded-xl bg-emerald-50 px-4 py-3 text-sm font-bold text-emerald-800 ring-1 ring-emerald-200">
+                Self-drive verified
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowKyc((visible) => !visible)}
+                aria-expanded={showKyc}
+                aria-controls="self-drive-verification"
+                className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50"
+              >
+                {showKyc ? "Hide verification" : "Self-drive verification"}
+              </button>
+            )}
+            <a href="#bookings" className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50">
+              Dispute / Help & Support
+            </a>
+          </div>
         </div>
 
-        <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <section className="mb-8">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <h2 className="text-2xl font-bold text-slate-900">Live fleet</h2>
+              <p className="mt-1 text-sm text-slate-700">Browse approved vehicles currently listed on DriveHub.</p>
+            </div>
+            <Link href="/book" className="font-bold text-amber-800 underline hover:text-amber-900">Book a vehicle</Link>
+          </div>
+          <FleetSection initialVehicles={EMPTY_VEHICLES} totalCount={0} />
+        </section>
+
+        {profile?.verification_status !== "verified" && showKyc && (
+        <section id="self-drive-verification" className="mb-8 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="max-w-2xl">
               <h2 className="text-lg font-bold text-slate-900">Self-drive verification</h2>
@@ -342,8 +378,9 @@ export default function DashboardClient() {
           </div>
           {kycMessage && <p className="mt-4 break-words text-sm text-slate-700" role="status">{kycMessage}</p>}
         </section>
+        )}
 
-        <section>
+        <section id="bookings">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-2xl font-bold text-slate-900">Your bookings</h2>
             <span className="text-sm text-slate-500">{bookings.length} booking{bookings.length === 1 ? "" : "s"}</span>
@@ -469,6 +506,12 @@ function BookingCard({
             <span className={`rounded-full px-3 py-1 text-xs font-bold ring-1 ${statusStyle(booking.status)}`}>
               {booking.status.replaceAll("_", " ")}
             </span>
+            <a
+              href={`#support-${booking.id}`}
+              className="rounded-full border border-slate-300 px-3 py-1 text-xs font-bold text-slate-800 hover:bg-slate-50"
+            >
+              Dispute / Support
+            </a>
           </div>
         </div>
 
@@ -500,7 +543,7 @@ function BookingCard({
         </div>
       </div>
 
-      <div className="p-5 sm:p-6">
+      <div id={`support-${booking.id}`} className="scroll-mt-24 p-5 sm:p-6">
         {booking.status === "completed" && (
           <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
             {booking.review ? (

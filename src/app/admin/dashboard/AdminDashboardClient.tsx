@@ -13,7 +13,7 @@ import type {
   WithdrawalRow,
 } from "@/types/database";
 
-type Tab = "overview" | "partners" | "customer-kyc" | "vehicles" | "users" | "partner-accounts" | "disputes" | "withdrawals";
+type Tab = "overview" | "partners" | "customer-kyc" | "vehicles" | "users" | "partner-accounts" | "disputes" | "withdrawals" | "partner-support";
 type AdminOverviewData = {
   metrics: {
     grossBookingValueKobo: number;
@@ -29,11 +29,12 @@ type AdminOverviewData = {
     disputes: number;
     withdrawals: number;
   };
-  accountCounts?: { users: number; customers?: number; partners: number };
+  accountCounts: { customers: number; partners: number };
   vehicleCounts?: { total: number; verified: number; pending: number; rejected: number };
   totalVehicles?: number;
-  vehicles?: Array<{ id: string; name: string; category: string; plate_number: string; daily_rate_kobo: number; is_verified: boolean; is_available: boolean; partner: { id: string; company_name: string; email: string } | null }>;
+  vehicles?: Array<{ id: string; name: string; category: string; plate_number: string; daily_rate_kobo: number; is_verified: boolean; is_available: boolean; is_suspended: boolean; partner: { id: string; company_name: string; email: string } | null }>;
   promoCodes: PromoCodeRow[];
+  partialErrors?: string[];
 };
 type DepositCandidate = {
   id: string;
@@ -105,6 +106,16 @@ type DisputeQueueItem = DisputeRow & {
 type WithdrawalQueueItem = WithdrawalRow & {
   partner: { id: string; email: string | null; business_name: string | null; role: ProfileRole } | null;
 };
+type PartnerSupportMessage = {
+  id: string;
+  partner_id: string;
+  sender_role: "partner" | "admin";
+  message: string;
+  attachment_name: string | null;
+  attachmentUrl: string | null;
+  created_at: string;
+  partner: { id: string; email: string | null; business_name: string | null } | null;
+};
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview & Financials" },
@@ -115,6 +126,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "partner-accounts", label: "Partners" },
   { id: "disputes", label: "Disputes" },
   { id: "withdrawals", label: "Withdrawals" },
+  { id: "partner-support", label: "Partner support" },
 ];
 
 function formatKobo(amount: number) {
@@ -123,6 +135,17 @@ function formatKobo(amount: number) {
 
 function formatNaira(amount: number) {
   return `₦${amount.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
+}
+
+function tabCount(tab: Tab, overview: AdminOverviewData | null): number | null {
+  if (!overview) return null;
+  if (tab === "users") return overview.accountCounts.customers;
+  if (tab === "partner-accounts") return overview.accountCounts.partners;
+  if (tab === "customer-kyc") return overview.pendingCounts.customerKyc;
+  if (tab === "partners" || tab === "vehicles" || tab === "disputes" || tab === "withdrawals") {
+    return overview.pendingCounts[tab];
+  }
+  return null;
 }
 
 function statusClass(status: string) {
@@ -166,7 +189,7 @@ export default function AdminDashboardClient() {
 
     const headers = new Headers(init?.headers);
     headers.set("Authorization", `Bearer ${session.access_token}`);
-    if (init?.body) headers.set("Content-Type", "application/json");
+    if (init?.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
     const response = await fetch(path, { ...init, headers, cache: "no-store" });
     const body: unknown = await response.json().catch(() => null);
     if (!response.ok) {
@@ -219,18 +242,27 @@ export default function AdminDashboardClient() {
       const depositsRequest = activeTab === "overview"
         ? apiRequest("/api/admin/deposits")
         : Promise.resolve(null);
-      const [overviewResult, datasetResult, depositsResult] = await Promise.all([
+      const [overviewResult, datasetResult, depositsResult] = await Promise.allSettled([
         overviewRequest,
         datasetRequest,
         depositsRequest,
       ]);
 
-      setOverview(overviewResult as unknown as AdminOverviewData);
-      setPayload((datasetResult ?? overviewResult) as Record<string, unknown>);
-      if (depositsResult) {
-        setDepositCandidates((depositsResult.deposits as DepositCandidate[] | undefined) ?? []);
+      const refreshErrors: string[] = [];
+      if (overviewResult.status === "fulfilled") {
+        setOverview(overviewResult.value as unknown as AdminOverviewData);
+      } else if (activeTab === "overview") {
+        refreshErrors.push(overviewResult.reason instanceof Error ? overviewResult.reason.message : "Could not load admin overview.");
       }
-      setError("");
+      if (datasetResult.status === "fulfilled" && datasetResult.value) {
+        setPayload(datasetResult.value as Record<string, unknown>);
+      } else if (datasetResult.status === "rejected") {
+        refreshErrors.push(datasetResult.reason instanceof Error ? datasetResult.reason.message : "Could not refresh the active section.");
+      }
+      if (depositsResult.status === "fulfilled" && depositsResult.value) {
+        setDepositCandidates((depositsResult.value.deposits as DepositCandidate[] | undefined) ?? []);
+      }
+      setError(refreshErrors.join(" "));
       setLastUpdated(new Date());
     } catch (refreshError) {
       setError(refreshError instanceof Error ? refreshError.message : "Could not refresh admin data.");
@@ -267,7 +299,7 @@ export default function AdminDashboardClient() {
     path: string,
     body: Record<string, unknown>,
     message: string,
-    method: "PATCH" | "POST" = "PATCH",
+    method: "PATCH" | "POST" | "DELETE" = "PATCH",
   ) => {
     setActionBusy(true);
     setError("");
@@ -332,6 +364,19 @@ export default function AdminDashboardClient() {
                 Last updated {lastUpdated.toLocaleTimeString()}
               </span>
             )}
+            {activeTab === "partner-support" && (
+              <PartnerSupportInbox
+                messages={(payload.messages as PartnerSupportMessage[] | undefined) ?? []}
+                onReply={async (partnerId, message, attachment) => {
+                  const form = new FormData();
+                  form.set("partnerId", partnerId);
+                  form.set("message", message);
+                  if (attachment) form.set("attachment", attachment);
+                  await apiRequest("/api/admin/partner-support", { method: "POST", body: form });
+                  setRefresh((value) => value + 1);
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={() => void refreshDashboard()}
@@ -356,14 +401,14 @@ export default function AdminDashboardClient() {
               }`}
             >
               {tab.label}
-              {tab.id !== "overview" && (
+              {tab.id !== "overview" && tab.id !== "partner-support" && (
                 <span
-                  aria-label={`${tab.id === "users" ? (overview?.accountCounts?.users ?? 0) : tab.id === "partner-accounts" ? (overview?.accountCounts?.partners ?? 0) : (overview?.pendingCounts[tab.id === "customer-kyc" ? "customerKyc" : tab.id] ?? 0)} pending`}
+                  aria-label={`${tabCount(tab.id, overview) ?? 0} accounts or pending`}
                   className={`ml-2 inline-flex min-w-5 justify-center rounded-full px-1.5 py-0.5 text-[11px] leading-none ${
                     activeTab === tab.id ? "bg-white/15 text-white" : "bg-amber-100 text-amber-900"
                   }`}
                 >
-                  {tab.id === "users" ? (overview?.accountCounts?.users ?? 0) : tab.id === "partner-accounts" ? (overview?.accountCounts?.partners ?? 0) : (overview?.pendingCounts[tab.id === "customer-kyc" ? "customerKyc" : tab.id] ?? 0)}
+                  {tabCount(tab.id, overview) ?? 0}
                 </span>
               )}
             </button>
@@ -381,6 +426,7 @@ export default function AdminDashboardClient() {
                 overview={overview}
                 deposits={depositCandidates}
                 busy={actionBusy}
+                onVehicleAction={(body, method, label) => runAction("/api/admin/vehicles", body, label, method)}
                 onCreatePromo={(body) => runAction("/api/admin/promo-codes", body, "Promo code created and activated.", "POST")}
                 onTogglePromo={(body) => runAction("/api/admin/promo-codes", body, "Promo code status updated.")}
                 onReleaseDeposit={(body) => runAction("/api/admin/deposits", body, "Caution deposit released.")}
@@ -462,6 +508,7 @@ function OverviewFinancials({
   overview,
   deposits,
   busy,
+  onVehicleAction,
   onCreatePromo,
   onTogglePromo,
   onReleaseDeposit,
@@ -469,6 +516,7 @@ function OverviewFinancials({
   overview: AdminOverviewData;
   deposits: DepositCandidate[];
   busy: boolean;
+  onVehicleAction: (body: Record<string, unknown>, method: "PATCH" | "DELETE", message: string) => Promise<void>;
   onCreatePromo: (body: Record<string, unknown>) => Promise<void>;
   onTogglePromo: (body: Record<string, unknown>) => Promise<void>;
   onReleaseDeposit: (body: Record<string, unknown>) => Promise<void>;
@@ -480,11 +528,13 @@ function OverviewFinancials({
     { label: "Pending Partner Payouts", value: formatNaira(metrics.pendingPartnerPayouts) },
     { label: "Completed Bookings", value: metrics.completedBookings.toLocaleString("en-NG") },
     { label: "Active Vehicles", value: metrics.activeVehicles.toLocaleString("en-NG") },
+    { label: "Total Fleet", value: (overview.vehicleCounts?.total ?? overview.totalVehicles ?? 0).toLocaleString("en-NG") },
+    { label: "Verified Vehicles", value: (overview.vehicleCounts?.verified ?? 0).toLocaleString("en-NG") },
   ];
 
   return (
     <div className="space-y-5">
-      <section aria-label="Financial summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <section aria-label="Financial and fleet summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => (
           <article key={card.label} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{card.label}</p>
@@ -492,6 +542,13 @@ function OverviewFinancials({
           </article>
         ))}
       </section>
+
+      <VehicleInventory
+        vehicles={overview.vehicles ?? []}
+        counts={overview.vehicleCounts}
+        busy={busy}
+        onAction={onVehicleAction}
+      />
 
       <PromoCodeManagement
         promoCodes={overview.promoCodes}
@@ -502,6 +559,185 @@ function OverviewFinancials({
 
       <DepositReleaseQueue deposits={deposits} busy={busy} onRelease={onReleaseDeposit} />
     </div>
+  );
+}
+
+function VehicleInventory({
+  vehicles,
+  counts,
+  busy,
+  onAction,
+}: {
+  vehicles: NonNullable<AdminOverviewData["vehicles"]>;
+  counts: AdminOverviewData["vehicleCounts"];
+  busy: boolean;
+  onAction: (body: Record<string, unknown>, method: "PATCH" | "DELETE", message: string) => Promise<void>;
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900">Fleet inventory</h2>
+          <p className="mt-1 text-sm text-slate-700">
+            {counts?.total ?? vehicles.length} total · {counts?.verified ?? 0} verified · {counts?.pending ?? 0} pending · {counts?.rejected ?? 0} rejected
+          </p>
+        </div>
+      </div>
+      {vehicles.length === 0 ? (
+        <EmptyState>No vehicles are currently listed.</EmptyState>
+      ) : (
+        <div className="mt-4 overflow-x-auto">
+          <table className="w-full min-w-[900px] border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-slate-200 text-xs uppercase tracking-wide text-slate-700">
+                <th className="p-3">Vehicle</th>
+                <th className="p-3">Partner</th>
+                <th className="p-3">Daily rate</th>
+                <th className="p-3">Status</th>
+                <th className="p-3">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {vehicles.map((vehicle) => (
+                <tr key={vehicle.id} className="border-b border-slate-100 align-top">
+                  <td className="p-3">
+                    <strong className="block text-slate-900">{vehicle.name}</strong>
+                    <span className="text-xs text-slate-700">{vehicle.plate_number} · {vehicle.category.replaceAll("_", " ")}</span>
+                  </td>
+                  <td className="p-3 text-slate-800">{vehicle.partner?.company_name ?? vehicle.partner?.email ?? "Unlinked partner"}</td>
+                  <td className="p-3 text-slate-900">{formatKobo(vehicle.daily_rate_kobo)}</td>
+                  <td className="p-3 text-slate-800">
+                    {vehicle.is_suspended ? "Suspended" : vehicle.is_available ? "Available" : "Unavailable"}
+                    {!vehicle.is_verified && <span className="block text-xs text-amber-800">Unverified</span>}
+                  </td>
+                  <td className="p-3">
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void onAction(
+                          { vehicleId: vehicle.id, action: vehicle.is_suspended ? "unsuspend" : "suspend" },
+                          "PATCH",
+                          vehicle.is_suspended ? "Vehicle unsuspended." : "Vehicle suspended.",
+                        )}
+                        className="rounded-lg border border-amber-300 px-2.5 py-1.5 text-xs font-bold text-amber-900 disabled:opacity-50"
+                      >
+                        {vehicle.is_suspended ? "Unsuspend" : "Suspend"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy || vehicle.is_suspended || !vehicle.is_verified}
+                        onClick={() => void onAction(
+                          { vehicleId: vehicle.id, action: vehicle.is_available ? "mark_unavailable" : "mark_available" },
+                          "PATCH",
+                          vehicle.is_available ? "Vehicle marked unavailable." : "Vehicle marked available.",
+                        )}
+                        className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-800 disabled:opacity-50"
+                      >
+                        {vehicle.is_available ? "Mark unavailable" : "Mark available"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          if (window.confirm(`Permanently delete ${vehicle.name}? This cannot be undone.`)) {
+                            void onAction({ vehicleId: vehicle.id }, "DELETE", "Vehicle deleted.");
+                          }
+                        }}
+                        className="rounded-lg border border-rose-300 px-2.5 py-1.5 text-xs font-bold text-rose-800 disabled:opacity-50"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {counts && counts.total > vehicles.length && (
+            <p className="mt-3 text-xs text-slate-700">Showing {vehicles.length} of {counts.total} vehicles.</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PartnerSupportInbox({
+  messages,
+  onReply,
+}: {
+  messages: PartnerSupportMessage[];
+  onReply: (partnerId: string, message: string, attachment: File | null) => Promise<void>;
+}) {
+  const [partnerId, setPartnerId] = useState("");
+  const [message, setMessage] = useState("");
+  const [attachment, setAttachment] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const threads = useMemo(() => {
+    const grouped = new Map<string, PartnerSupportMessage[]>();
+    for (const item of messages) {
+      grouped.set(item.partner_id, [...(grouped.get(item.partner_id) ?? []), item]);
+    }
+    return [...grouped.entries()];
+  }, [messages]);
+  const selectedThread = threads.find(([id]) => id === partnerId);
+  const activePartnerId = selectedThread?.[0] ?? threads[0]?.[0] ?? "";
+  const activeMessages = selectedThread?.[1] ?? threads[0]?.[1] ?? [];
+  const activePartner = activeMessages[0]?.partner;
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!activePartnerId || !message.trim()) return;
+    setBusy(true);
+    setError("");
+    try {
+      await onReply(activePartnerId, message.trim(), attachment);
+      setMessage("");
+      setAttachment(null);
+    } catch (replyError) {
+      setError(replyError instanceof Error ? replyError.message : "Could not send reply.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <aside className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 className="font-bold text-slate-900">Partner conversations</h2>
+        <div className="mt-3 space-y-2">
+          {threads.length === 0 ? <EmptyState>No partner support messages.</EmptyState> : threads.map(([id, thread]) => (
+            <button key={id} type="button" onClick={() => setPartnerId(id)} className={`w-full rounded-xl border p-3 text-left ${activePartnerId === id ? "border-slate-900 bg-slate-50" : "border-slate-200"}`}>
+              <strong className="block text-sm text-slate-900">{thread[0].partner?.business_name ?? thread[0].partner?.email ?? "Partner"}</strong>
+              <span className="mt-1 block truncate text-xs text-slate-700">{thread[thread.length - 1].message}</span>
+            </button>
+          ))}
+        </div>
+      </aside>
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <h2 className="font-bold text-slate-900">{activePartner?.business_name ?? activePartner?.email ?? "Support inbox"}</h2>
+        {activeMessages.map((item) => (
+          <article key={item.id} className="mt-3 rounded-xl bg-slate-50 p-4">
+            <div className="flex justify-between gap-3 text-xs">
+              <strong className="text-slate-900">{item.sender_role === "admin" ? "Admin" : "Partner"}</strong>
+              <time className="text-slate-700">{new Date(item.created_at).toLocaleString()}</time>
+            </div>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-slate-800">{item.message}</p>
+            {item.attachmentUrl && <a className="mt-2 inline-flex text-sm font-bold text-amber-800 underline" href={item.attachmentUrl} target="_blank" rel="noreferrer">View {item.attachment_name ?? "attachment"}</a>}
+          </article>
+        ))}
+        {activePartnerId ? (
+          <form onSubmit={submit} className="mt-4 space-y-3">
+            <textarea required value={message} onChange={(event) => setMessage(event.target.value)} maxLength={2000} rows={4} className="w-full rounded-xl border border-slate-300 p-3 text-sm text-slate-900" placeholder="Reply to this partner…" />
+            <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setAttachment(event.target.files?.[0] ?? null)} className="block w-full text-xs text-slate-800" />
+            {error && <p role="alert" className="text-sm font-semibold text-rose-800">{error}</p>}
+            <button type="submit" disabled={busy || !message.trim()} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">{busy ? "Sending…" : "Send reply"}</button>
+          </form>
+        ) : <p className="mt-4 text-sm text-slate-700">Partner messages will appear here.</p>}
+      </div>
+    </section>
   );
 }
 
