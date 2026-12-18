@@ -13,7 +13,7 @@ import type {
   WithdrawalRow,
 } from "@/types/database";
 
-type Tab = "overview" | "partners" | "customer-kyc" | "vehicles" | "users" | "disputes" | "withdrawals";
+type Tab = "overview" | "partners" | "customer-kyc" | "vehicles" | "users" | "partner-accounts" | "disputes" | "withdrawals";
 type AdminOverviewData = {
   metrics: {
     grossBookingValueKobo: number;
@@ -110,7 +110,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "partners", label: "Partner verification" },
   { id: "customer-kyc", label: "Driver license KYC" },
   { id: "vehicles", label: "Vehicle verification" },
-  { id: "users", label: "Users & partners" },
+  { id: "users", label: "Users" },
+  { id: "partner-accounts", label: "Partners" },
   { id: "disputes", label: "Disputes" },
   { id: "withdrawals", label: "Withdrawals" },
 ];
@@ -303,14 +304,14 @@ export default function AdminDashboardClient() {
               }`}
             >
               {tab.label}
-              {tab.id !== "overview" && tab.id !== "users" && (
+              {tab.id !== "overview" && (
                 <span
-                  aria-label={`${overview?.pendingCounts[tab.id === "customer-kyc" ? "customerKyc" : tab.id] ?? 0} pending`}
+                  aria-label={`${tab.id === "users" ? (overview?.accountCounts?.users ?? 0) : tab.id === "partner-accounts" ? (overview?.accountCounts?.partners ?? 0) : (overview?.pendingCounts[tab.id === "customer-kyc" ? "customerKyc" : tab.id] ?? 0)} pending`}
                   className={`ml-2 inline-flex min-w-5 justify-center rounded-full px-1.5 py-0.5 text-[11px] leading-none ${
                     activeTab === tab.id ? "bg-white/15 text-white" : "bg-amber-100 text-amber-900"
                   }`}
                 >
-                  {overview?.pendingCounts[tab.id === "customer-kyc" ? "customerKyc" : tab.id] ?? 0}
+                  {tab.id === "users" ? (overview?.accountCounts?.users ?? 0) : tab.id === "partner-accounts" ? (overview?.accountCounts?.partners ?? 0) : (overview?.pendingCounts[tab.id === "customer-kyc" ? "customerKyc" : tab.id] ?? 0)}
                 </span>
               )}
             </button>
@@ -356,7 +357,7 @@ export default function AdminDashboardClient() {
                 onAction={(body) => runAction("/api/admin/vehicles", body, "Vehicle verification updated.")}
               />
             )}
-            {activeTab === "users" && (
+            {(activeTab === "users" || activeTab === "partner-accounts") && (
               <>
                 <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_auto]">
                   <label className="text-sm font-semibold text-slate-700">

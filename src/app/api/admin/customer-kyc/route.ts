@@ -90,10 +90,14 @@ export async function PATCH(request: Request) {
     );
   }
 
-  await writeAdminAuditLog(auth.admin, auth.userId, `customer_license_${body.action}`, "profile", profile.id, {
-    verificationStatus: profile.verification_status,
-    rejectionReason: body.action === "reject" ? rejectionReason : null,
-  });
+  try {
+    await writeAdminAuditLog(auth.admin, auth.userId, `customer_license_${body.action}`, "profile", profile.id, {
+      verificationStatus: profile.verification_status,
+      rejectionReason: body.action === "reject" ? rejectionReason : null,
+    });
+  } catch (auditError) {
+    console.error("[admin/customer-kyc] Non-blocking audit log error:", auditError);
+  }
 
   return NextResponse.json({ profile });
 }
