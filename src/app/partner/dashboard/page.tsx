@@ -112,7 +112,7 @@ export default function PartnerDashboardPage() {
   const [cautionDeposit, setCautionDeposit] = useState("50000");
   const [chauffeurDailyRate, setChauffeurDailyRate] = useState("15000");
   const [vehicleDescription, setVehicleDescription] = useState("");
-  const [vehicleFiles, setVehicleFiles] = useState<FileList | null>(null);
+  const [vehicleFiles, setVehicleFiles] = useState<File[]>([]);
   const [vehicleSubmitting, setVehicleSubmitting] = useState(false);
 
   // Vehicle inline edit state
@@ -346,7 +346,7 @@ export default function PartnerDashboardPage() {
       setModel("");
       setPlateNumber("");
       setVehicleDescription("");
-      setVehicleFiles(null);
+      setVehicleFiles([]);
       await fetchDashboard(accessToken);
     } catch (err) {
       setBannerError(err instanceof Error ? err.message : "Vehicle upload failed.");
@@ -1027,7 +1027,7 @@ export default function PartnerDashboardPage() {
                     type="file"
                     multiple
                     accept="image/*"
-                    onChange={(e) => setVehicleFiles(e.target.files)}
+                    onChange={(e) => setVehicleFiles((prev) => [...prev, ...Array.from(e.target.files ?? [])])}
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                   />
                 </div>

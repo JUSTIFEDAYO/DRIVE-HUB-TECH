@@ -67,10 +67,14 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Vehicle is no longer pending verification." }, { status: 409 });
   }
 
-  await writeAdminAuditLog(auth.admin, auth.userId, `vehicle_${body.action}`, "vehicle", data.id, {
-    isVerified: data.is_verified,
-    rejectionReason: body.action === "reject" ? rejectionReason : null,
-  });
+  try {
+    await writeAdminAuditLog(auth.admin, auth.userId, `vehicle_${body.action}`, "vehicle", data.id, {
+      isVerified: data.is_verified,
+      rejectionReason: body.action === "reject" ? rejectionReason : null,
+    });
+  } catch (auditError) {
+    console.error("[admin/vehicles] Non-blocking audit log error:", auditError);
+  }
 
   return NextResponse.json({ vehicle: data });
 }

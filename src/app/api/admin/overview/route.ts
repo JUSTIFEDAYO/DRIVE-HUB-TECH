@@ -82,7 +82,7 @@ export async function GET(request: Request) {
       loadWalletRows(admin),
       admin
         .from("vehicles")
-        .select("id, name, category, plate_number, daily_rate_kobo, is_verified, is_available, partner_id, created_at")
+        .select("id, name, category, plate_number, daily_rate_kobo, is_verified, is_available, rejection_reason, partner_id, created_at")
         .order("created_at", { ascending: false })
         .limit(500),
     ]);
@@ -92,6 +92,7 @@ export async function GET(request: Request) {
       disputeCount.error || withdrawalCount.error || completedCount.error || activeVehicleCount.error ||
       promoCodesResult.error || bookingRowsResult.error || walletRowsResult.error
     ) {
+      console.error("[admin/overview] Query errors:", { profiles: profilesResult.error, partners: partnersResult.error, customerKyc: customerKycCount.error, vehicleQueue: vehicleQueueCount.error, disputes: disputeCount.error, withdrawals: withdrawalCount.error, completed: completedCount.error, activeVehicles: activeVehicleCount.error, promoCodes: promoCodesResult.error, bookings: bookingRowsResult.error, wallets: walletRowsResult.error, allVehicles: allVehiclesResult.error });
       return NextResponse.json({ error: "Could not load admin overview data." }, { status: 500 });
     }
 

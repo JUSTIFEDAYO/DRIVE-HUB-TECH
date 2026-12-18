@@ -221,6 +221,16 @@ export type AdminAuditLogRow = Record<string, unknown> & {
   created_at: string;
 };
 
+export type BroadcastMessageRow = Record<string, unknown> & {
+  id: string;
+  admin_id: string;
+  audience: "customers" | "partners" | "both";
+  subject: string;
+  body: string;
+  recipient_count: number;
+  created_at: string;
+};
+
 export interface Database {
   public: {
     Tables: {
@@ -282,6 +292,10 @@ export interface Database {
       admin_audit_logs: TableDefinition<
         AdminAuditLogRow,
         "admin_id" | "action" | "target_type" | "target_id"
+      >;
+      broadcast_messages: TableDefinition<
+        BroadcastMessageRow,
+        "admin_id" | "audience" | "subject" | "body"
       >;
     };
     Views: Record<string, never>;

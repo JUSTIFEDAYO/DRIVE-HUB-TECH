@@ -29,7 +29,8 @@ type AdminOverviewData = {
     disputes: number;
     withdrawals: number;
   };
-  accountCounts?: { users: number; partners: number };
+  accountCounts?: { users: number; customers?: number; partners: number };
+  vehicleCounts?: { total: number; verified: number; pending: number; rejected: number };
   totalVehicles?: number;
   vehicles?: Array<{ id: string; name: string; category: string; plate_number: string; daily_rate_kobo: number; is_verified: boolean; is_available: boolean; partner: { id: string; company_name: string; email: string } | null }>;
   promoCodes: PromoCodeRow[];
@@ -110,7 +111,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "partners", label: "Partner verification" },
   { id: "customer-kyc", label: "Driver license KYC" },
   { id: "vehicles", label: "Vehicle verification" },
-  { id: "users", label: "Users" },
+  { id: "users", label: "Customers" },
   { id: "partner-accounts", label: "Partners" },
   { id: "disputes", label: "Disputes" },
   { id: "withdrawals", label: "Withdrawals" },
@@ -185,7 +186,7 @@ export default function AdminDashboardClient() {
       setLoading(true);
       setError("");
       try {
-        const result = await apiRequest(activeTab === "overview" ? "/api/admin/overview" : `/api/admin/${activeTab}`);
+        const result = await apiRequest(activeTab === "overview" ? "/api/admin/overview" : (activeTab === "partner-accounts" ? "/api/admin/users" : `/api/admin/${activeTab}`));
         if (active) {
           setPayload(result);
           if (activeTab === "overview") setOverview(result as unknown as AdminOverviewData);
