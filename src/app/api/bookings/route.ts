@@ -189,10 +189,10 @@ export async function POST(request: Request) {
     });
 
     if (input.promoCode) {
-      const { data: promo } = await supabase
+      const { data: promo, error: promoError } = await supabase
         .from("promo_codes")
         .select("*")
-        .eq("code", input.promoCode)
+        .ilike("code", input.promoCode.trim().toUpperCase())
         .eq("is_active", true)
         .maybeSingle();
 
@@ -203,6 +203,7 @@ export async function POST(request: Request) {
         (!promo.expires_at || Date.parse(promo.expires_at) > now);
 
       if (!validUses) {
+        console.error("Promo code rejected:", { code: input.promoCode, reason: promoError?.message ?? (!promo ? "not_found_or_inactive" : promo.max_uses !== null && Number(promo.used_count) >= Number(promo.max_uses) ? "max_uses_reached" : "expired") });
         return NextResponse.json({ error: "This promo code is invalid or has expired." }, { status: 400 });
       }
 
@@ -265,21 +266,24 @@ export async function POST(request: Request) {
       .single();
 
     if (insertError || !booking) {
-      return NextResponse.json({ error: "Could not create the booking." }, { status: 500 });
+      console.error("Create booking error:", insertError);
+      return NextResponse.json({ error: insertError?.message ?? "Booking insert returned no row." }, { status: 500 });
     }
 
     if (input.promoCode) {
-      const { data: usedPromo } = await supabase
+      const { data: usedPromo, error: usageReadError } = await supabase
         .from("promo_codes")
         .select("id, used_count")
-        .eq("code", input.promoCode)
+        .ilike("code", input.promoCode.trim().toUpperCase())
         .eq("is_active", true)
         .maybeSingle();
+      if (usageReadError) console.error("Booking succeeded but promo usage read failed:", usageReadError);
       if (usedPromo) {
-        await supabase
+        const { error: usageUpdateError } = await supabase
           .from("promo_codes")
           .update({ used_count: Number(usedPromo.used_count) + 1 })
           .eq("id", usedPromo.id);
+        if (usageUpdateError) console.error("Booking succeeded but promo usage update failed:", usageUpdateError);
       }
     }
 
@@ -294,9 +298,10 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (error) {
+    console.error("Create booking error:", error);
     if (error instanceof Error && /date|integer|zone|tier|add-on/i.test(error.message)) {
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
-    return NextResponse.json({ error: "Booking could not be completed." }, { status: 500 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Booking could not be completed." }, { status: 500 });
   }
 }

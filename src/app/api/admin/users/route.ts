@@ -33,7 +33,7 @@ export async function GET(request: Request) {
       `${profile.email ?? ""} ${profile.business_name ?? ""} ${profile.id}`
         .toLowerCase()
         .includes(search);
-    return matchesRole && matchesSearch;
+    return profile.role !== "admin" && matchesRole && matchesSearch;
   });
 
   return NextResponse.json({ profiles });

@@ -200,6 +200,18 @@ export default function DashboardClient() {
     };
   }, [loadDashboard]);
 
+  useEffect(() => {
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void loadDashboard();
+    };
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [loadDashboard]);
+
   async function uploadKyc(file: File | undefined) {
     if (!file || !userId) return;
     setKycBusy(true);

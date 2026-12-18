@@ -75,13 +75,17 @@ export async function POST(request: Request) {
     );
   }
 
-  await writeAdminAuditLog(auth.admin, auth.userId, "promo_code_created", "promo_code", data.id, {
-    code: data.code,
-    discountType: data.discount_type,
-    discountValue: data.discount_value,
-    maxUses: data.max_uses,
-    expiresAt: data.expires_at,
-  });
+  try {
+    await writeAdminAuditLog(auth.admin, auth.userId, "promo_code_created", "promo_code", data.id, {
+      code: data.code,
+      discountType: data.discount_type,
+      discountValue: data.discount_value,
+      maxUses: data.max_uses,
+      expiresAt: data.expires_at,
+    });
+  } catch (auditError) {
+    console.error("Promo code was created but its audit log failed:", auditError);
+  }
 
   return NextResponse.json({ promoCode: data }, { status: 201 });
 }
@@ -111,10 +115,14 @@ export async function PATCH(request: Request) {
   if (error) return NextResponse.json({ error: "Could not update promo code status." }, { status: 500 });
   if (!data) return NextResponse.json({ error: "Promo code was not found." }, { status: 404 });
 
-  await writeAdminAuditLog(auth.admin, auth.userId, body.isActive ? "promo_code_activated" : "promo_code_deactivated", "promo_code", data.id, {
-    code: data.code,
-    isActive: data.is_active,
-  });
+  try {
+    await writeAdminAuditLog(auth.admin, auth.userId, body.isActive ? "promo_code_activated" : "promo_code_deactivated", "promo_code", data.id, {
+      code: data.code,
+      isActive: data.is_active,
+    });
+  } catch (auditError) {
+    console.error("Promo code status changed but its audit log failed:", auditError);
+  }
 
   return NextResponse.json({ promoCode: data });
 }

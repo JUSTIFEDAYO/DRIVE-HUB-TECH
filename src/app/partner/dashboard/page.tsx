@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { InactivityLogout } from "@/components/InactivityLogout";
 import type {
@@ -89,14 +90,11 @@ function VerificationBadge({ status }: { status: ProfileRow["verification_status
 }
 
 export default function PartnerDashboardPage() {
+  const router = useRouter();
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
 
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginPassword, setLoginPassword] = useState("");
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authLoading, setAuthLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState<TabKey>("fleet");
   const [data, setData] = useState<DashboardPayload | null>(null);
@@ -215,6 +213,10 @@ export default function PartnerDashboardPage() {
   }, [fetchDashboard, supabase]);
 
   useEffect(() => {
+    if (authChecked && !accessToken) router.replace("/partner/login");
+  }, [accessToken, authChecked, router]);
+
+  useEffect(() => {
     if (!accessToken || activeTab !== "support") return;
     let active = true;
     async function loadMessages() {
@@ -250,20 +252,6 @@ export default function PartnerDashboardPage() {
         // Non-blocking
       });
   }, []);
-
-  async function handleSignIn(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthLoading(true);
-    setAuthError(null);
-    const { error } = await supabase.auth.signInWithPassword({
-      email: loginEmail.trim(),
-      password: loginPassword,
-    });
-    if (error) {
-      setAuthError(error.message);
-    }
-    setAuthLoading(false);
-  }
 
   async function handleSupportMessage(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -711,53 +699,8 @@ export default function PartnerDashboardPage() {
 
   if (!accessToken) {
     return (
-      <main className="min-h-screen bg-[#0F172A] flex items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
-          <div className="mb-6">
-            <span className="inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
-              DriveHub Partner Portal
-            </span>
-            <h1 className="mt-3 text-2xl font-bold text-[#0F172A]">Partner Sign In</h1>
-            <p className="mt-1 text-sm text-slate-600">
-              Sign in with your DriveHub partner account to manage your fleet, payouts, and disputes.
-            </p>
-          </div>
-          {authError && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-              {authError}
-            </div>
-          )}
-          <form onSubmit={handleSignIn} className="space-y-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Email</label>
-              <input
-                type="email"
-                required
-                value={loginEmail}
-                onChange={(e) => setLoginEmail(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F59E0B] focus:outline-none"
-                placeholder="partner@company.ng"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Password</label>
-              <input
-                type="password"
-                required
-                value={loginPassword}
-                onChange={(e) => setLoginPassword(e.target.value)}
-                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-[#F59E0B] focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={authLoading}
-              className="w-full rounded-lg bg-[#F59E0B] px-4 py-2.5 text-sm font-semibold text-[#0F172A] hover:bg-amber-400 disabled:opacity-60"
-            >
-              {authLoading ? "Signing in..." : "Sign In to Partner Portal"}
-            </button>
-          </form>
-        </div>
+      <main className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <p className="text-sm text-slate-600">Redirecting to partner sign in...</p>
       </main>
     );
   }

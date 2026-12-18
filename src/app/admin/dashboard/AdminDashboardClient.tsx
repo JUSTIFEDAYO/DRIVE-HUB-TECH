@@ -173,7 +173,6 @@ export default function AdminDashboardClient() {
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState("all");
 
   const apiRequest = useCallback(async (path: string, init?: RequestInit) => {
     const supabase = createAuthBrowserClient();
@@ -211,7 +210,7 @@ export default function AdminDashboardClient() {
       setLoading(true);
       setError("");
       try {
-        const result = await apiRequest(activeTab === "overview" ? "/api/admin/overview" : (activeTab === "partner-accounts" ? "/api/admin/users" : `/api/admin/${activeTab}`));
+        const result = await apiRequest(activeTab === "overview" ? "/api/admin/overview" : (activeTab === "partner-accounts" ? "/api/admin/users?role=partner" : activeTab === "users" ? "/api/admin/users?role=user" : `/api/admin/${activeTab}`));
         if (active) {
           setPayload(result);
           if (activeTab === "overview") setOverview(result as unknown as AdminOverviewData);
@@ -236,7 +235,9 @@ export default function AdminDashboardClient() {
       const datasetPath = activeTab === "overview"
         ? null
         : activeTab === "partner-accounts"
-          ? "/api/admin/users"
+          ? "/api/admin/users?role=partner"
+          : activeTab === "users"
+            ? "/api/admin/users?role=user"
           : `/api/admin/${activeTab}`;
       const datasetRequest = datasetPath ? apiRequest(datasetPath) : Promise.resolve(null);
       const depositsRequest = activeTab === "overview"
@@ -340,14 +341,17 @@ export default function AdminDashboardClient() {
     () => (payload.profiles as DirectoryProfile[] | undefined) ?? [],
     [payload.profiles],
   );
-  const filteredProfiles = useMemo(() => {
+  const customerProfiles = useMemo(() => profiles.filter((profile) => profile.role === "user"), [profiles]);
+  const partnerProfiles = useMemo(() => profiles.filter((profile) => profile.role === "partner"), [profiles]);
+  const filterProfiles = useCallback((rows: DirectoryProfile[]) => {
     const normalized = search.trim().toLowerCase();
-    return profiles.filter((profile) => {
-      const matchesRole = roleFilter === "all" || profile.role === roleFilter;
+    return rows.filter((profile) => {
       const haystack = `${profile.email ?? ""} ${profile.business_name ?? ""} ${profile.id}`.toLowerCase();
-      return matchesRole && (!normalized || haystack.includes(normalized));
+      return !normalized || haystack.includes(normalized);
     });
-  }, [profiles, roleFilter, search]);
+  }, [search]);
+  const filteredCustomers = useMemo(() => filterProfiles(customerProfiles), [customerProfiles, filterProfiles]);
+  const filteredPartners = useMemo(() => filterProfiles(partnerProfiles), [partnerProfiles, filterProfiles]);
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-slate-50 px-3 py-6 sm:px-6 sm:py-10 lg:px-8">
@@ -462,18 +466,9 @@ export default function AdminDashboardClient() {
                     Search accounts
                     <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Email, business name, or profile ID" className="mt-1 w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 font-normal outline-none focus:border-amber-500" />
                   </label>
-                  <label className="text-sm font-semibold text-slate-700">
-                    Role
-                    <select value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)} className="mt-1 block w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 font-normal">
-                      <option value="all">All roles</option>
-                      <option value="user">Customer</option>
-                      <option value="partner">Partner</option>
-                      <option value="admin">Admin</option>
-                    </select>
-                  </label>
                 </div>
                 <UserDirectory
-                  profiles={filteredProfiles}
+                  profiles={activeTab === "users" ? filteredCustomers : filteredPartners}
                   busy={actionBusy}
                   onAction={(body) => runAction("/api/admin/users", body, "Account suspension updated.")}
                 />
