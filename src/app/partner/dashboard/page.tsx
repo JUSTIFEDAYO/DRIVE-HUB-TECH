@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { InactivityLogout } from "@/components/InactivityLogout";
 import type {
   DisputeMessageRow,
   DisputeRow,
@@ -694,6 +695,7 @@ export default function PartnerDashboardPage() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
+      <InactivityLogout loginPath="/partner/login" />
       <header className="bg-[#0F172A] text-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <div>

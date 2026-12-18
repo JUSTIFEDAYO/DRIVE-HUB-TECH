@@ -143,6 +143,8 @@ export default function AdminDashboardClient() {
   const [depositCandidates, setDepositCandidates] = useState<DepositCandidate[]>([]);
   const [automatedKycResults, setAutomatedKycResults] = useState<Record<string, AutomatedKycResult>>({});
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -190,6 +192,7 @@ export default function AdminDashboardClient() {
         if (active) {
           setPayload(result);
           if (activeTab === "overview") setOverview(result as unknown as AdminOverviewData);
+          setLastUpdated(new Date());
         }
       } catch (loadError) {
         if (active) setError(loadError instanceof Error ? loadError.message : "Could not load admin data.");
@@ -202,6 +205,39 @@ export default function AdminDashboardClient() {
       active = false;
     };
   }, [activeTab, apiRequest, refresh]);
+
+  const refreshDashboard = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      const overviewRequest = apiRequest("/api/admin/overview");
+      const datasetPath = activeTab === "overview"
+        ? null
+        : activeTab === "partner-accounts"
+          ? "/api/admin/users"
+          : `/api/admin/${activeTab}`;
+      const datasetRequest = datasetPath ? apiRequest(datasetPath) : Promise.resolve(null);
+      const depositsRequest = activeTab === "overview"
+        ? apiRequest("/api/admin/deposits")
+        : Promise.resolve(null);
+      const [overviewResult, datasetResult, depositsResult] = await Promise.all([
+        overviewRequest,
+        datasetRequest,
+        depositsRequest,
+      ]);
+
+      setOverview(overviewResult as unknown as AdminOverviewData);
+      setPayload((datasetResult ?? overviewResult) as Record<string, unknown>);
+      if (depositsResult) {
+        setDepositCandidates((depositsResult.deposits as DepositCandidate[] | undefined) ?? []);
+      }
+      setError("");
+      setLastUpdated(new Date());
+    } catch (refreshError) {
+      setError(refreshError instanceof Error ? refreshError.message : "Could not refresh admin data.");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [activeTab, apiRequest]);
 
   useEffect(() => {
     let active = true;
@@ -290,8 +326,23 @@ export default function AdminDashboardClient() {
             <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">Admin control center</h1>
             <p className="mt-2 text-sm text-slate-600">Review partner and customer verification separately, manage accounts, arbitrate disputes, and process withdrawals.</p>
           </div>
+          <div className="flex items-center gap-3">
+            {lastUpdated && (
+              <span className="text-xs text-slate-500">
+                Last updated {lastUpdated.toLocaleTimeString()}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => void refreshDashboard()}
+              disabled={refreshing || loading}
+              aria-busy={refreshing}
+              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {refreshing ? "Refreshing..." : "Refresh"}
+            </button>
+          </div>
         </header>
-
         <nav aria-label="Admin sections" className="-mx-3 mb-6 flex gap-2 overflow-x-auto px-3 pb-2 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
           {TABS.map((tab) => (
             <button

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
+import { InactivityLogout } from "@/components/InactivityLogout";
 import type {
   BookingRow,
   DisputeMessageRow,
@@ -67,6 +68,7 @@ export default function DashboardClient() {
       } = await supabase.auth.getUser();
       if (authError) throw new Error(authError.message);
       if (!user) {
+        setUserId("");
         router.replace("/login?next=%2Fdashboard");
         return;
       }
@@ -296,6 +298,7 @@ export default function DashboardClient() {
 
   return (
     <main className="min-h-screen bg-slate-50 px-4 py-10 sm:px-6 lg:px-8">
+      {userId && <InactivityLogout />}
       <div className="mx-auto max-w-6xl">
         <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
           <div>
