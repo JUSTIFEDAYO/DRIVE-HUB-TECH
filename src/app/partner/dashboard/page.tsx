@@ -95,6 +95,8 @@ export default function PartnerDashboardPage() {
 
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [sessionRetry, setSessionRetry] = useState(0);
 
   const [activeTab, setActiveTab] = useState<TabKey>("fleet");
   const [data, setData] = useState<DashboardPayload | null>(null);
@@ -163,10 +165,20 @@ export default function PartnerDashboardPage() {
     try {
       const response = await fetch("/api/partner/dashboard", {
         headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(20_000),
       });
       const payload = (await response.json()) as DashboardPayload & { error?: string };
       if (!response.ok) {
-        setBannerError(payload.error ?? "Failed to load partner dashboard.");
+        if (response.status === 401) {
+          setAccessToken(null);
+          router.replace("/partner/login");
+        } else if (response.status === 403) {
+          setAccessToken(null);
+          setAuthError(payload.error ?? "This account does not have partner access.");
+        } else {
+          setBannerError(payload.error ?? "Failed to load partner dashboard.");
+        }
         setData(null);
         return;
       }
@@ -177,24 +189,45 @@ export default function PartnerDashboardPage() {
       if (payload.wallet.bank_code) setSelectedBankCode(payload.wallet.bank_code);
       if (payload.wallet.account_number) setAccountNumber(payload.wallet.account_number);
       if (payload.wallet.account_name) setResolvedAccountName(payload.wallet.account_name);
-    } catch {
-      setBannerError("Network error while loading partner dashboard.");
+    } catch (error) {
+      setBannerError(error instanceof Error ? error.message : "Network error while loading partner dashboard.");
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     let mounted = true;
-    supabase.auth.getSession().then(({ data: sessionData }) => {
-      if (!mounted) return;
-      const token = sessionData.session?.access_token ?? null;
-      setAccessToken(token);
+    let timedOut = false;
+    setAuthError(null);
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      setAuthError("Checking your session took too long. Please retry.");
       setAuthChecked(true);
-      if (token) {
-        void fetchDashboard(token);
+    }, 10_000);
+    void (async () => {
+      try {
+        const { data: sessionData, error } = await supabase.auth.getSession();
+        window.clearTimeout(timeout);
+        if (error) throw error;
+        if (!mounted || timedOut) return;
+        const token = sessionData.session?.access_token ?? null;
+        setAccessToken(token);
+        if (!token) {
+          setAuthChecked(true);
+          router.replace("/partner/login");
+          return;
+        }
+        setAuthChecked(true);
+        await fetchDashboard(token);
+        if (mounted && !timedOut) setAuthChecked(true);
+      } catch (error) {
+        if (mounted && !timedOut) {
+          setAuthError(error instanceof Error ? error.message : "Could not check your session.");
+          setAuthChecked(true);
+        }
       }
-    });
+    })();
 
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
       const token = session?.access_token ?? null;
@@ -208,13 +241,14 @@ export default function PartnerDashboardPage() {
 
     return () => {
       mounted = false;
+      window.clearTimeout(timeout);
       listener.subscription.unsubscribe();
     };
-  }, [fetchDashboard, supabase]);
+  }, [fetchDashboard, router, sessionRetry, supabase]);
 
   useEffect(() => {
-    if (authChecked && !accessToken) router.replace("/partner/login");
-  }, [accessToken, authChecked, router]);
+    if (authChecked && !accessToken && !authError) router.replace("/partner/login");
+  }, [accessToken, authChecked, authError, router]);
 
   useEffect(() => {
     if (!accessToken || activeTab !== "support") return;
@@ -697,6 +731,20 @@ export default function PartnerDashboardPage() {
     );
   }
 
+  if (authError) {
+    return (
+      <main className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-md rounded-xl border border-amber-200 bg-white p-6 text-center shadow-sm">
+          <p role="alert" className="text-sm text-amber-900">{authError}</p>
+          <div className="mt-4 flex justify-center gap-3">
+            <button type="button" onClick={() => { setAccessToken(null); setAuthChecked(false); setSessionRetry((value) => value + 1); }} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Retry</button>
+            <button type="button" onClick={() => router.replace("/partner/login")} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700">Partner sign in</button>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   if (!accessToken) {
     return (
       <main className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
@@ -757,6 +805,11 @@ export default function PartnerDashboardPage() {
         {bannerError && (
           <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
             {bannerError}
+            {!data && accessToken && (
+              <button type="button" onClick={() => void fetchDashboard(accessToken)} className="ml-3 font-bold underline">
+                Retry loading workspace
+              </button>
+            )}
           </div>
         )}
         {bannerSuccess && (
