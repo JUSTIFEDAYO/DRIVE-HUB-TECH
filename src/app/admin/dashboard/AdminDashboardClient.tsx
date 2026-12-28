@@ -13,7 +13,8 @@ import type {
   WithdrawalRow,
 } from "@/types/database";
 
-type Tab = "overview" | "partners" | "customer-kyc" | "vehicles" | "users" | "partner-accounts" | "disputes" | "withdrawals" | "partner-support";
+type Tab = "overview" | "fleet-inventory" | "vehicles" | "bookings" | "users" | "customer-kyc" | "partner-accounts" | "partners" | "promo-codes" | "disputes" | "partner-support" | "withdrawals" | "settings";
+type Section = "overview" | "fleet" | "bookings" | "customers" | "partners" | "promo-codes" | "disputes-support" | "withdrawals" | "settings";
 type AdminOverviewData = {
   metrics: {
     grossBookingValueKobo: number;
@@ -22,6 +23,34 @@ type AdminOverviewData = {
     completedBookings: number;
     activeVehicles: number;
   };
+  financialSummary?: {
+    paidGrossBookingValueKobo: number;
+    platformCommissionEarned: number;
+    partnerNetAmount: number;
+    pendingPartnerPayouts: number;
+    refundedBookingValueKobo: number;
+  };
+  bookingStatusCounts?: {
+    pending: number;
+    confirmed: number;
+    inProgress: number;
+    completed: number;
+    cancelled: number;
+  };
+  monthlyFinancials?: Array<{
+    month: string;
+    paidGrossKobo: number;
+    platformCommission: number;
+  }>;
+  recentBookings?: Array<{
+    id: string;
+    bookingReference: string;
+    customerName: string;
+    totalKobo: number;
+    status: string;
+    paymentStatus: string;
+    createdAt: string;
+  }>;
   pendingCounts: {
     partners: number;
     customerKyc: number;
@@ -116,18 +145,56 @@ type PartnerSupportMessage = {
   created_at: string;
   partner: { id: string; email: string | null; business_name: string | null } | null;
 };
+type AdminBroadcast = {
+  id: string;
+  audience: "customers" | "partners" | "both";
+  subject: string;
+  body: string;
+  recipient_count: number;
+  created_at: string;
+};
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "overview", label: "Overview & Financials" },
-  { id: "partners", label: "Partner verification" },
-  { id: "customer-kyc", label: "Driver license KYC" },
-  { id: "vehicles", label: "Vehicle verification" },
-  { id: "users", label: "Customers" },
-  { id: "partner-accounts", label: "Partners" },
-  { id: "disputes", label: "Disputes" },
-  { id: "withdrawals", label: "Withdrawals" },
-  { id: "partner-support", label: "Partner support" },
+const SECTIONS: { id: Section; label: string; defaultTab: Tab; tabs: { id: Tab; label: string }[] }[] = [
+  { id: "overview", label: "Overview & Financials", defaultTab: "overview", tabs: [] },
+  { id: "fleet", label: "Fleet", defaultTab: "fleet-inventory", tabs: [{ id: "fleet-inventory", label: "Inventory" }, { id: "vehicles", label: "Vehicle verification" }] },
+  { id: "bookings", label: "Bookings", defaultTab: "bookings", tabs: [] },
+  { id: "customers", label: "Customers", defaultTab: "users", tabs: [{ id: "users", label: "Customer accounts" }, { id: "customer-kyc", label: "Driver license KYC" }] },
+  { id: "partners", label: "Partners", defaultTab: "partner-accounts", tabs: [{ id: "partner-accounts", label: "Partner accounts" }, { id: "partners", label: "Partner verification" }] },
+  { id: "promo-codes", label: "Promo Codes", defaultTab: "promo-codes", tabs: [] },
+  { id: "disputes-support", label: "Disputes & Support", defaultTab: "disputes", tabs: [{ id: "disputes", label: "Disputes" }, { id: "partner-support", label: "Partner support" }] },
+  { id: "withdrawals", label: "Withdrawals", defaultTab: "withdrawals", tabs: [] },
+  { id: "settings", label: "Settings", defaultTab: "settings", tabs: [] },
 ];
+
+const TAB_LABELS: Record<Tab, string> = {
+  overview: "Overview & Financials",
+  "fleet-inventory": "Fleet inventory",
+  vehicles: "Vehicle verification",
+  bookings: "Bookings",
+  users: "Customer accounts",
+  "customer-kyc": "Driver license KYC",
+  "partner-accounts": "Partner accounts",
+  partners: "Partner verification",
+  "promo-codes": "Promo Codes",
+  disputes: "Disputes",
+  "partner-support": "Partner support",
+  withdrawals: "Withdrawals",
+  settings: "Settings",
+};
+
+function sectionForTab(tab: Tab): Section {
+  return SECTIONS.find((section) =>
+    section.defaultTab === tab || section.tabs.some((item) => item.id === tab),
+  )?.id ?? "overview";
+}
+
+function apiPathForTab(tab: Tab): string | null {
+  if (["overview", "fleet-inventory", "bookings", "promo-codes"].includes(tab)) return null;
+  if (tab === "settings") return "/api/admin/broadcast";
+  if (tab === "partner-accounts") return "/api/admin/users?role=partner";
+  if (tab === "users") return "/api/admin/users?role=user";
+  return `/api/admin/${tab}`;
+}
 
 function formatKobo(amount: number) {
   return `₦${(amount / 100).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
@@ -137,25 +204,14 @@ function formatNaira(amount: number) {
   return `₦${amount.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
 }
 
-function tabCount(tab: Tab, overview: AdminOverviewData | null): number | null {
-  if (!overview) return null;
-  if (tab === "users") return overview.accountCounts.customers;
-  if (tab === "partner-accounts") return overview.accountCounts.partners;
-  if (tab === "customer-kyc") return overview.pendingCounts.customerKyc;
-  if (tab === "partners" || tab === "vehicles" || tab === "disputes" || tab === "withdrawals") {
-    return overview.pendingCounts[tab];
-  }
-  return null;
-}
-
 function statusClass(status: string) {
   if (["verified", "paid", "resolved_release", "resolved_refund", "approved"].includes(status)) {
-    return "bg-emerald-50 text-emerald-700 ring-emerald-200";
+    return "bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:ring-emerald-800";
   }
   if (["rejected", "failed", "suspended"].includes(status)) {
-    return "bg-rose-50 text-rose-700 ring-rose-200";
+    return "bg-rose-50 text-rose-700 ring-rose-200 dark:bg-rose-950 dark:text-rose-300 dark:ring-rose-800";
   }
-  return "bg-amber-50 text-amber-800 ring-amber-200";
+  return "bg-amber-50 text-amber-800 ring-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:ring-amber-800";
 }
 
 export default function AdminDashboardClient() {
@@ -173,6 +229,8 @@ export default function AdminDashboardClient() {
   const [notice, setNotice] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const apiRequest = useCallback(async (path: string, init?: RequestInit) => {
     const supabase = createAuthBrowserClient();
@@ -210,10 +268,11 @@ export default function AdminDashboardClient() {
       setLoading(true);
       setError("");
       try {
-        const result = await apiRequest(activeTab === "overview" ? "/api/admin/overview" : (activeTab === "partner-accounts" ? "/api/admin/users?role=partner" : activeTab === "users" ? "/api/admin/users?role=user" : `/api/admin/${activeTab}`));
+        const datasetPath = apiPathForTab(activeTab);
+        const result = await apiRequest(datasetPath ?? "/api/admin/overview");
         if (active) {
-          setPayload(result);
-          if (activeTab === "overview") setOverview(result as unknown as AdminOverviewData);
+          if (datasetPath) setPayload(result);
+          else setOverview(result as unknown as AdminOverviewData);
           setLastUpdated(new Date());
         }
       } catch (loadError) {
@@ -232,13 +291,7 @@ export default function AdminDashboardClient() {
     setRefreshing(true);
     try {
       const overviewRequest = apiRequest("/api/admin/overview");
-      const datasetPath = activeTab === "overview"
-        ? null
-        : activeTab === "partner-accounts"
-          ? "/api/admin/users?role=partner"
-          : activeTab === "users"
-            ? "/api/admin/users?role=user"
-          : `/api/admin/${activeTab}`;
+      const datasetPath = apiPathForTab(activeTab);
       const datasetRequest = datasetPath ? apiRequest(datasetPath) : Promise.resolve(null);
       const depositsRequest = activeTab === "overview"
         ? apiRequest("/api/admin/deposits")
@@ -252,7 +305,7 @@ export default function AdminDashboardClient() {
       const refreshErrors: string[] = [];
       if (overviewResult.status === "fulfilled") {
         setOverview(overviewResult.value as unknown as AdminOverviewData);
-      } else if (activeTab === "overview") {
+      } else if (!datasetPath) {
         refreshErrors.push(overviewResult.reason instanceof Error ? overviewResult.reason.message : "Could not load admin overview.");
       }
       if (datasetResult.status === "fulfilled" && datasetResult.value) {
@@ -283,6 +336,7 @@ export default function AdminDashboardClient() {
         if (active) {
           setOverview(overviewResult as unknown as AdminOverviewData);
           setDepositCandidates((depositResult.deposits as DepositCandidate[] | undefined) ?? []);
+          setLastUpdated(new Date());
         }
       } catch {
         // The active tab already displays request errors; polling errors are retried on the next interval.
@@ -347,213 +401,509 @@ export default function AdminDashboardClient() {
     const normalized = search.trim().toLowerCase();
     return rows.filter((profile) => {
       const haystack = `${profile.email ?? ""} ${profile.business_name ?? ""} ${profile.id}`.toLowerCase();
-      return !normalized || haystack.includes(normalized);
+      const matchesSearch = !normalized || haystack.includes(normalized);
+      const matchesStatus = statusFilter === "all"
+        || profile.verification_status === statusFilter
+        || (statusFilter === "suspended" && profile.is_suspended);
+      return matchesSearch && matchesStatus;
     });
-  }, [search]);
+  }, [search, statusFilter]);
   const filteredCustomers = useMemo(() => filterProfiles(customerProfiles), [customerProfiles, filterProfiles]);
   const filteredPartners = useMemo(() => filterProfiles(partnerProfiles), [partnerProfiles, filterProfiles]);
+  const selectedSection = sectionForTab(activeTab);
+  const selectTab = (tab: Tab) => {
+    setActiveTab(tab);
+    setError("");
+    setNotice("");
+    setSearch("");
+    setStatusFilter("all");
+    setMobileNavOpen(false);
+  };
+  const applications = (payload.applications as PartnerApplication[] | undefined) ?? [];
+  const filteredApplications = applications.filter((application) => {
+    const normalized = search.trim().toLowerCase();
+    const haystack = `${application.profile?.email ?? ""} ${application.profile?.business_name ?? ""} ${application.fleetPartner?.company_name ?? ""}`.toLowerCase();
+    const status = application.profile?.verification_status ?? "unlinked";
+    return (!normalized || haystack.includes(normalized))
+      && (statusFilter === "all" || status === statusFilter);
+  });
+  const vehicleQueue = (payload.vehicles as VehicleQueueItem[] | undefined) ?? [];
+  const filteredVehicleQueue = vehicleQueue.filter((vehicle) =>
+    `${vehicle.name} ${vehicle.plate_number} ${vehicle.category}`.toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const applicants = (payload.applicants as CustomerKycApplicant[] | undefined) ?? [];
+  const filteredApplicants = applicants.filter(({ profile }) => {
+    const haystack = `${profile.email ?? ""} ${profile.id}`.toLowerCase();
+    return (!search.trim() || haystack.includes(search.trim().toLowerCase()))
+      && (statusFilter === "all" || profile.verification_status === statusFilter);
+  });
+  const bookings = overview?.recentBookings ?? [];
+  const filteredBookings = bookings.filter((booking) => {
+    const normalized = search.trim().toLowerCase();
+    const haystack = `${booking.bookingReference} ${booking.customerName}`.toLowerCase();
+    return (!normalized || haystack.includes(normalized))
+      && (statusFilter === "all" || booking.status === statusFilter || booking.paymentStatus === statusFilter);
+  });
+  const withdrawals = (payload.withdrawals as WithdrawalQueueItem[] | undefined) ?? [];
+  const filteredWithdrawals = withdrawals.filter((withdrawal) => {
+    const normalized = search.trim().toLowerCase();
+    const haystack = `${withdrawal.partner?.business_name ?? ""} ${withdrawal.partner?.email ?? ""} ${withdrawal.id}`.toLowerCase();
+    return (!normalized || haystack.includes(normalized))
+      && (statusFilter === "all" || withdrawal.status === statusFilter);
+  });
 
   return (
-    <main className="min-h-screen overflow-x-hidden bg-slate-50 px-3 py-6 sm:px-6 sm:py-10 lg:px-8">
-      <div className="mx-auto max-w-7xl">
-        <header className="mb-7 flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-sm font-bold uppercase tracking-[0.18em] text-amber-600">DriveHub operations</p>
-            <h1 className="mt-2 text-3xl font-extrabold tracking-tight text-slate-900 sm:text-4xl">Admin control center</h1>
-            <p className="mt-2 text-sm text-slate-600">Review partner and customer verification separately, manage accounts, arbitrate disputes, and process withdrawals.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            {lastUpdated && (
-              <span className="text-xs text-slate-500">
-                Last updated {lastUpdated.toLocaleTimeString()}
-              </span>
-            )}
-            {activeTab === "partner-support" && (
-              <PartnerSupportInbox
-                messages={(payload.messages as PartnerSupportMessage[] | undefined) ?? []}
-                onReply={async (partnerId, message, attachment) => {
-                  const form = new FormData();
-                  form.set("partnerId", partnerId);
-                  form.set("message", message);
-                  if (attachment) form.set("attachment", attachment);
-                  await apiRequest("/api/admin/partner-support", { method: "POST", body: form });
-                  setRefresh((value) => value + 1);
-                }}
-              />
-            )}
-            <button
-              type="button"
-              onClick={() => void refreshDashboard()}
-              disabled={refreshing || loading}
-              aria-busy={refreshing}
-              className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {refreshing ? "Refreshing..." : "Refresh"}
-            </button>
-          </div>
-        </header>
-        <nav aria-label="Admin sections" className="-mx-3 mb-6 flex gap-2 overflow-x-auto px-3 pb-2 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0">
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => { setActiveTab(tab.id); setError(""); setNotice(""); }}
-              aria-current={activeTab === tab.id ? "page" : undefined}
-              className={`shrink-0 rounded-xl px-4 py-2.5 text-sm font-bold transition ${
-                activeTab === tab.id
-                  ? "bg-slate-900 text-white"
-                  : "border border-slate-200 bg-white text-slate-700 hover:border-slate-400"
-              }`}
-            >
-              {tab.label}
-              {tab.id !== "overview" && tab.id !== "partner-support" && (
-                <span
-                  aria-label={`${tabCount(tab.id, overview) ?? 0} accounts or pending`}
-                  className={`ml-2 inline-flex min-w-5 justify-center rounded-full px-1.5 py-0.5 text-[11px] leading-none ${
-                    activeTab === tab.id ? "bg-white/15 text-white" : "bg-amber-100 text-amber-900"
-                  }`}
-                >
-                  {tabCount(tab.id, overview) ?? 0}
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
-
-        {error && <div role="alert" className="mb-4 break-words rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</div>}
-        {notice && <div role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</div>}
-        {loading ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-600">Loading {TABS.find((tab) => tab.id === activeTab)?.label.toLowerCase()}…</div>
-        ) : (
-          <div className="space-y-4">
-            {activeTab === "overview" && overview && (
-              <OverviewFinancials
-                overview={overview}
-                deposits={depositCandidates}
-                busy={actionBusy}
-                onVehicleAction={(body, method, label) => runAction("/api/admin/vehicles", body, label, method)}
-                onCreatePromo={(body) => runAction("/api/admin/promo-codes", body, "Promo code created and activated.", "POST")}
-                onTogglePromo={(body) => runAction("/api/admin/promo-codes", body, "Promo code status updated.")}
-                onReleaseDeposit={(body) => runAction("/api/admin/deposits", body, "Caution deposit released.")}
-              />
-            )}
-            {activeTab === "partners" && (
-              <PartnerQueue
-                applications={(payload.applications as PartnerApplication[] | undefined) ?? []}
-                busy={actionBusy}
-                onAction={(body) => runAction("/api/admin/partners", body, "Partner application updated.")}
-              />
-            )}
-            {activeTab === "customer-kyc" && (
-              <CustomerKycQueue
-                applicants={(payload.applicants as CustomerKycApplicant[] | undefined) ?? []}
-                busy={actionBusy}
-                onAction={(body) => runAction("/api/admin/customer-kyc", body, "Customer license review updated.")}
-                onVerify={runAutomatedKycCheck}
-                verificationResults={automatedKycResults}
-              />
-            )}
-            {activeTab === "vehicles" && (
-              <VehicleQueue
-                vehicles={(payload.vehicles as VehicleQueueItem[] | undefined) ?? []}
-                busy={actionBusy}
-                onAction={(body) => runAction("/api/admin/vehicles", body, "Vehicle verification updated.")}
-              />
-            )}
-            {(activeTab === "users" || activeTab === "partner-accounts") && (
-              <>
-                <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-[1fr_auto]">
-                  <label className="text-sm font-semibold text-slate-700">
-                    Search accounts
-                    <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Email, business name, or profile ID" className="mt-1 w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2.5 font-normal outline-none focus:border-amber-500" />
-                  </label>
-                </div>
-                <UserDirectory
-                  profiles={activeTab === "users" ? filteredCustomers : filteredPartners}
-                  busy={actionBusy}
-                  onAction={(body) => runAction("/api/admin/users", body, "Account suspension updated.")}
-                />
-              </>
-            )}
-            {activeTab === "disputes" && (
-              <DisputeQueue
-                disputes={(payload.disputes as DisputeQueueItem[] | undefined) ?? []}
-                busy={actionBusy}
-                onAction={(body) => runAction("/api/admin/disputes", body, "Dispute resolved.")}
-              />
-            )}
-            {activeTab === "withdrawals" && (
-              <WithdrawalQueue
-                withdrawals={(payload.withdrawals as WithdrawalQueueItem[] | undefined) ?? []}
-                busy={actionBusy}
-                onAction={(body) => runAction("/api/admin/withdrawals", body, "Withdrawal status updated.")}
-              />
-            )}
-          </div>
+    <main className="admin-shell min-h-screen overflow-x-hidden bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="min-h-screen lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
+        {mobileNavOpen && (
+          <button type="button" aria-label="Close navigation" onClick={() => setMobileNavOpen(false)} className="fixed inset-0 z-30 bg-slate-950/50 lg:hidden" />
         )}
+        <aside className={`fixed inset-y-0 left-0 z-40 flex w-[min(84vw,280px)] flex-col border-r border-slate-200 bg-white px-4 py-5 transition-transform dark:border-slate-800 dark:bg-slate-900 lg:sticky lg:top-0 lg:h-screen lg:w-auto lg:translate-x-0 ${mobileNavOpen ? "translate-x-0" : "-translate-x-full"}`}>
+          <a href="/admin/dashboard" className="flex items-center gap-3 px-2">
+            <span className="grid size-10 place-items-center rounded-xl bg-amber-400 text-lg font-black text-slate-950">D</span>
+            <span><strong className="block text-sm font-extrabold tracking-wide">DriveHub</strong><span className="text-xs text-slate-500 dark:text-slate-400">Admin workspace</span></span>
+          </a>
+          <nav aria-label="Admin sections" className="mt-8 flex-1 space-y-1 overflow-y-auto">
+            {SECTIONS.map((section) => {
+              const active = selectedSection === section.id;
+              const count = section.id === "fleet" ? overview?.pendingCounts.vehicles
+                : section.id === "customers" ? overview?.pendingCounts.customerKyc
+                  : section.id === "partners" ? overview?.pendingCounts.partners
+                    : section.id === "disputes-support" ? overview?.pendingCounts.disputes
+                      : section.id === "withdrawals" ? overview?.pendingCounts.withdrawals : null;
+              return (
+                <div key={section.id}>
+                  <button
+                    type="button"
+                    onClick={() => selectTab(section.defaultTab)}
+                    aria-current={active && activeTab === section.defaultTab ? "page" : undefined}
+                    className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold transition ${active ? "bg-slate-900 text-white dark:bg-amber-400 dark:text-slate-950" : "text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}
+                  >
+                    <SectionIcon section={section.id} />
+                    <span className="min-w-0 flex-1">{section.label}</span>
+                    {count !== null && count !== undefined && <span className={`min-w-6 rounded-full px-1.5 py-0.5 text-center text-[11px] ${active ? "bg-white/15" : "bg-amber-100 text-amber-900 dark:bg-slate-700 dark:text-amber-300"}`}>{count}</span>}
+                  </button>
+                  {active && section.tabs.length > 0 && (
+                    <div className="ml-9 mt-1 space-y-1 border-l border-slate-200 pl-3 dark:border-slate-700">
+                      {section.tabs.map((item) => (
+                        <button key={item.id} type="button" onClick={() => selectTab(item.id)} aria-current={activeTab === item.id ? "page" : undefined} className={`block w-full rounded-lg px-3 py-2 text-left text-xs font-semibold ${activeTab === item.id ? "bg-amber-50 text-amber-900 dark:bg-amber-400/15 dark:text-amber-300" : "text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"}`}>
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </nav>
+          <div className="mt-5 rounded-xl bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+            <strong className="block text-slate-800 dark:text-slate-100">Operations desk</strong>
+            <span className="mt-1 block">Fleet, bookings, and account activity</span>
+          </div>
+        </aside>
+        <div className="min-w-0">
+          <header className="sticky top-0 z-20 flex min-h-[72px] items-center justify-between gap-3 border-b border-slate-200 bg-white/95 px-4 backdrop-blur sm:px-6 lg:px-8 dark:border-slate-800 dark:bg-slate-900/95">
+            <div className="flex min-w-0 items-center gap-3">
+              <button type="button" aria-label="Open navigation" aria-expanded={mobileNavOpen} onClick={() => setMobileNavOpen(true)} className="grid size-10 shrink-0 place-items-center rounded-xl border border-slate-200 text-slate-700 lg:hidden dark:border-slate-700 dark:text-slate-200">
+                <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+              </button>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">{TAB_LABELS[activeTab]}</p>
+                <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{lastUpdated ? `Last updated ${lastUpdated.toLocaleTimeString()}` : "Waiting for latest data"}</p>
+              </div>
+            </div>
+            <button type="button" onClick={() => void refreshDashboard()} disabled={refreshing || loading} aria-busy={refreshing} className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-800 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className={`size-4 ${refreshing ? "animate-spin" : ""}`} fill="none" stroke="currentColor" strokeWidth="2"><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9A7 7 0 0 1 18 6l2 6M4 12l2 6a7 7 0 0 0 12.4-3" /></svg>
+              {refreshing ? "Refreshing" : "Refresh"}
+            </button>
+          </header>
+          <div className="mx-auto max-w-[1600px] space-y-5 px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
+            {error && <div role="alert" className="break-words rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-200">{error}</div>}
+            {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200">{notice}</div>}
+            {loading ? (
+              <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">Loading {TAB_LABELS[activeTab].toLowerCase()}…</div>
+            ) : (
+              <div className="space-y-5">
+                {activeTab === "overview" && overview && (
+                  <OverviewFinancials
+                    overview={overview}
+                    deposits={depositCandidates}
+                    busy={actionBusy}
+                    onReleaseDeposit={(body) => runAction("/api/admin/deposits", body, "Caution deposit released.")}
+                    onOpenPromoCodes={() => selectTab("promo-codes")}
+                    onOpenBookings={(reference) => { setSearch(reference); selectTab("bookings"); setSearch(reference); }}
+                  />
+                )}
+                {activeTab === "fleet-inventory" && overview && (
+                  <VehicleInventory vehicles={overview.vehicles ?? []} counts={overview.vehicleCounts} busy={actionBusy} search={search} onSearch={setSearch} statusFilter={statusFilter} onStatus={setStatusFilter} onAction={(body, method, label) => runAction("/api/admin/vehicles", body, label, method)} />
+                )}
+                {activeTab === "vehicles" && (
+                  <>
+                    <FilterBar search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} placeholder="Vehicle, plate, or category" options={[["all", "All statuses"], ["pending", "Pending verification"]]} />
+                    <VehicleQueue vehicles={filteredVehicleQueue} busy={actionBusy} onAction={(body) => runAction("/api/admin/vehicles", body, "Vehicle verification updated.")} />
+                  </>
+                )}
+                {activeTab === "bookings" && (
+                  <>
+                    <FilterBar search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} placeholder="Booking reference or customer" options={[["all", "All statuses"], ["pending", "Pending"], ["confirmed", "Confirmed"], ["in_progress", "In progress"], ["completed", "Completed"], ["cancelled", "Cancelled"], ["paid", "Paid"], ["refunded", "Refunded"], ["failed", "Failed"]]} />
+                    <BookingsDirectory bookings={filteredBookings} />
+                  </>
+                )}
+                {(activeTab === "users" || activeTab === "partner-accounts") && (
+                  <>
+                    <FilterBar search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} placeholder="Email, business name, or profile ID" options={[["all", "All statuses"], ["pending", "Pending"], ["verified", "Verified"], ["unverified", "Unverified"], ["rejected", "Rejected"], ["suspended", "Suspended"]]} />
+                    <UserDirectory profiles={activeTab === "users" ? filteredCustomers : filteredPartners} busy={actionBusy} onAction={(body) => runAction("/api/admin/users", body, "Account suspension updated.")} />
+                  </>
+                )}
+                {activeTab === "customer-kyc" && (
+                  <>
+                    <FilterBar search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} placeholder="Customer email or profile ID" options={[["all", "All statuses"], ["pending", "Pending"], ["verified", "Verified"], ["rejected", "Rejected"]]} />
+                    <CustomerKycQueue applicants={filteredApplicants} busy={actionBusy} onAction={(body) => runAction("/api/admin/customer-kyc", body, "Customer license review updated.")} onVerify={runAutomatedKycCheck} verificationResults={automatedKycResults} />
+                  </>
+                )}
+                {activeTab === "partners" && (
+                  <>
+                    <FilterBar search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} placeholder="Partner name or email" options={[["all", "All statuses"], ["pending", "Pending"], ["verified", "Verified"], ["rejected", "Rejected"], ["unlinked", "Unlinked"]]} />
+                    <PartnerQueue applications={filteredApplications} busy={actionBusy} onAction={(body) => runAction("/api/admin/partners", body, "Partner application updated.")} />
+                  </>
+                )}
+                {activeTab === "promo-codes" && overview && (
+                  <PromoCodeManagement promoCodes={overview.promoCodes ?? []} busy={actionBusy} onCreate={(body) => runAction("/api/admin/promo-codes", body, "Promo code created and activated.", "POST")} onToggle={(body) => runAction("/api/admin/promo-codes", body, "Promo code status updated.")} />
+                )}
+                {activeTab === "disputes" && (
+                  <DisputeQueue disputes={(payload.disputes as DisputeQueueItem[] | undefined) ?? []} busy={actionBusy} onAction={(body) => runAction("/api/admin/disputes", body, "Dispute resolved.")} />
+                )}
+                {activeTab === "partner-support" && (
+                  <PartnerSupportInbox
+                    messages={(payload.messages as PartnerSupportMessage[] | undefined) ?? []}
+                    onReply={async (partnerId, message, attachment) => {
+                      const form = new FormData();
+                      form.set("partnerId", partnerId);
+                      form.set("message", message);
+                      if (attachment) form.set("attachment", attachment);
+                      await apiRequest("/api/admin/partner-support", { method: "POST", body: form });
+                      setRefresh((value) => value + 1);
+                    }}
+                  />
+                )}
+                {activeTab === "withdrawals" && (
+                  <>
+                    <FilterBar search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} placeholder="Partner, email, or withdrawal ID" options={[["all", "All statuses"], ["pending", "Pending"], ["approved", "Approved"], ["paid", "Paid"], ["rejected", "Rejected"]]} />
+                    <WithdrawalQueue withdrawals={filteredWithdrawals} busy={actionBusy} onAction={(body) => runAction("/api/admin/withdrawals", body, "Withdrawal status updated.")} />
+                  </>
+                )}
+                {activeTab === "settings" && (
+                  <SettingsPanel
+                    broadcasts={(payload.broadcasts as AdminBroadcast[] | undefined) ?? []}
+                    busy={actionBusy}
+                    onSend={async (body) => {
+                      setActionBusy(true);
+                      setError("");
+                      setNotice("");
+                      try {
+                        await apiRequest("/api/admin/broadcast", { method: "POST", body: JSON.stringify(body) });
+                        setNotice("Broadcast sent and saved.");
+                        setRefresh((value) => value + 1);
+                        return true;
+                      } catch (sendError) {
+                        setError(sendError instanceof Error ? sendError.message : "Could not send broadcast.");
+                        return false;
+                      } finally {
+                        setActionBusy(false);
+                      }
+                    }}
+                    onOpenPromoCodes={() => selectTab("promo-codes")}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </main>
   );
 }
 
+function SectionIcon({ section }: { section: Section }) {
+  const paths: Record<Section, string> = {
+    overview: "M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z",
+    fleet: "M3 13l2-6h14l2 6v6h-2v-2H5v2H3zM7 7l1-3h8l1 3M6 13h.01M18 13h.01",
+    bookings: "M5 4h14v17H5zM8 2v4M16 2v4M8 10h8M8 14h8",
+    customers: "M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 8v6M17 11h6",
+    partners: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M9 9h.01M15 9h.01",
+    "promo-codes": "M20 13l-7 7-10-10V3h7zM7 7h.01",
+    "disputes-support": "M4 5h16v11H8l-4 4zM8 9h8M8 12h5",
+    withdrawals: "M12 3v12M7 10l5 5 5-5M4 20h16",
+    settings: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-1.6 2.8-.2-.1a1.7 1.7 0 0 0-1.9.3l-.1.1h-3.2l-.1-.2a1.7 1.7 0 0 0-1.5-1l-.2.1H8l-.1-.2a1.7 1.7 0 0 0-1.5-1l-.2.1-1.6-2.8.1-.2a1.7 1.7 0 0 0 0-2l-.1-.1 1.6-2.8.2.1a1.7 1.7 0 0 0 1.9-.3l.1-.1h3.2l.1.2a1.7 1.7 0 0 0 1.5 1l.2-.1h3.2l.1.2a1.7 1.7 0 0 0 1.5 1l.2-.1 1.6 2.8-.1.2a1.7 1.7 0 0 0-.3 1.9",
+  };
+  return <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={paths[section]} /></svg>;
+}
+
+function FilterBar({
+  search,
+  onSearch,
+  status,
+  onStatus,
+  placeholder,
+  options,
+}: {
+  search: string;
+  onSearch: (value: string) => void;
+  status: string;
+  onStatus: (value: string) => void;
+  placeholder: string;
+  options: [string, string][];
+}) {
+  return (
+    <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-[minmax(0,1fr)_220px] dark:border-slate-800 dark:bg-slate-900">
+      <label className="min-w-0 text-xs font-semibold text-slate-600 dark:text-slate-300">
+        Search
+        <input value={search} onChange={(event) => onSearch(event.target.value)} placeholder={placeholder} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
+      </label>
+      <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+        Status
+        <select value={status} onChange={(event) => onStatus(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-amber-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
+          {options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+    </div>
+  );
+}
+
 function EmptyState({ children }: { children: string }) {
-  return <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600">{children}</div>;
+  return <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">{children}</div>;
 }
 
 function OverviewFinancials({
   overview,
   deposits,
   busy,
-  onVehicleAction,
-  onCreatePromo,
-  onTogglePromo,
   onReleaseDeposit,
+  onOpenPromoCodes,
+  onOpenBookings,
 }: {
   overview: AdminOverviewData;
   deposits: DepositCandidate[];
   busy: boolean;
-  onVehicleAction: (body: Record<string, unknown>, method: "PATCH" | "DELETE", message: string) => Promise<void>;
-  onCreatePromo: (body: Record<string, unknown>) => Promise<void>;
-  onTogglePromo: (body: Record<string, unknown>) => Promise<void>;
   onReleaseDeposit: (body: Record<string, unknown>) => Promise<void>;
+  onOpenPromoCodes: () => void;
+  onOpenBookings: (reference: string) => void;
 }) {
   const metrics = overview.metrics;
+  const summary = overview.financialSummary;
+  const bookingStatuses = overview.bookingStatusCounts;
+  const bookingTotal = bookingStatuses
+    ? Object.values(bookingStatuses).reduce((total, value) => total + value, 0)
+    : metrics.completedBookings;
   const cards = [
-    { label: "Gross Booking Value (GMV)", value: formatKobo(metrics.grossBookingValueKobo) },
-    { label: "Platform Commission Earned", value: formatNaira(metrics.platformCommissionEarned) },
-    { label: "Pending Partner Payouts", value: formatNaira(metrics.pendingPartnerPayouts) },
-    { label: "Completed Bookings", value: metrics.completedBookings.toLocaleString("en-NG") },
-    { label: "Active Vehicles", value: metrics.activeVehicles.toLocaleString("en-NG") },
-    { label: "Total Fleet", value: (overview.vehicleCounts?.total ?? overview.totalVehicles ?? 0).toLocaleString("en-NG") },
-    { label: "Verified Vehicles", value: (overview.vehicleCounts?.verified ?? 0).toLocaleString("en-NG") },
+    { label: "Paid booking value", value: formatKobo(summary?.paidGrossBookingValueKobo ?? metrics.grossBookingValueKobo), accent: "text-slate-950 dark:text-white" },
+    { label: "Platform commission", value: formatNaira(summary?.platformCommissionEarned ?? metrics.platformCommissionEarned), accent: "text-emerald-700 dark:text-emerald-300" },
+    { label: "Pending partner payouts", value: formatNaira(summary?.pendingPartnerPayouts ?? metrics.pendingPartnerPayouts), accent: "text-amber-700 dark:text-amber-300" },
+    { label: "Customers", value: (overview.accountCounts?.customers ?? 0).toLocaleString("en-NG"), accent: "text-slate-950 dark:text-white" },
+    { label: "Partners", value: (overview.accountCounts?.partners ?? 0).toLocaleString("en-NG"), accent: "text-slate-950 dark:text-white" },
+    { label: "Completed bookings", value: metrics.completedBookings.toLocaleString("en-NG"), accent: "text-slate-950 dark:text-white" },
+    { label: "Active vehicles", value: metrics.activeVehicles.toLocaleString("en-NG"), accent: "text-slate-950 dark:text-white" },
+    { label: "Refunded booking value", value: formatKobo(summary?.refundedBookingValueKobo ?? 0), accent: "text-rose-700 dark:text-rose-300" },
   ];
 
   return (
     <div className="space-y-5">
-      <section aria-label="Financial and fleet summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Financial and account summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {cards.map((card) => (
-          <article key={card.label} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <p className="text-xs font-bold uppercase tracking-wide text-slate-500">{card.label}</p>
-            <p className="mt-3 break-words text-2xl font-extrabold tracking-tight text-slate-900">{card.value}</p>
+          <article key={card.label} className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">{card.label}</p>
+            <p className={`mt-3 break-words text-2xl font-extrabold tracking-tight ${card.accent}`}>{card.value}</p>
           </article>
         ))}
       </section>
 
-      <VehicleInventory
-        vehicles={overview.vehicles ?? []}
-        counts={overview.vehicleCounts}
-        busy={busy}
-        onAction={onVehicleAction}
-      />
+      <section className="grid gap-5 xl:grid-cols-2">
+        <FinancialTrendChart months={overview.monthlyFinancials ?? []} />
+        <div className="grid gap-5 sm:grid-cols-2">
+          <StatusBreakdown
+            title="Fleet status"
+            rows={[
+              ["Verified", overview.vehicleCounts?.verified ?? 0, "bg-emerald-500"],
+              ["Pending review", overview.vehicleCounts?.pending ?? 0, "bg-amber-500"],
+              ["Rejected", overview.vehicleCounts?.rejected ?? 0, "bg-rose-500"],
+            ]}
+            total={overview.vehicleCounts?.total ?? overview.totalVehicles ?? 0}
+          />
+          <StatusBreakdown
+            title="Booking status"
+            rows={[
+              ["Pending", overview.bookingStatusCounts?.pending ?? 0, "bg-amber-500"],
+              ["Confirmed", overview.bookingStatusCounts?.confirmed ?? 0, "bg-sky-500"],
+              ["In progress", overview.bookingStatusCounts?.inProgress ?? 0, "bg-violet-500"],
+              ["Completed", overview.bookingStatusCounts?.completed ?? metrics.completedBookings, "bg-emerald-500"],
+              ["Cancelled", overview.bookingStatusCounts?.cancelled ?? 0, "bg-rose-500"],
+            ]}
+            total={bookingTotal}
+          />
+        </div>
+      </section>
 
-      <PromoCodeManagement
-        promoCodes={overview.promoCodes}
-        busy={busy}
-        onCreate={onCreatePromo}
-        onToggle={onTogglePromo}
-      />
+      <FinancialSnapshot summary={summary} metrics={metrics} />
+      <RecentActivityTable bookings={overview.recentBookings ?? []} onOpenBooking={onOpenBookings} />
 
+      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-900 dark:bg-amber-950/30">
+        <div>
+          <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Promo Codes</p>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{overview.promoCodes?.length ?? 0} codes · Create, activate, or deactivate offers.</p>
+        </div>
+        <button type="button" onClick={onOpenPromoCodes} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300">Manage promo codes</button>
+      </section>
       <DepositReleaseQueue deposits={deposits} busy={busy} onRelease={onReleaseDeposit} />
     </div>
+  );
+}
+
+type MonthlyFinancial = NonNullable<AdminOverviewData["monthlyFinancials"]>[number];
+type RecentBooking = NonNullable<AdminOverviewData["recentBookings"]>[number];
+
+function FinancialTrendChart({ months }: { months: MonthlyFinancial[] }) {
+  const maxGross = Math.max(0, ...months.map((item) => item.paidGrossKobo));
+  const maxCommission = Math.max(0, ...months.map((item) => item.platformCommission));
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h2 className="font-bold text-slate-900 dark:text-slate-100">Financial trend</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Paid bookings and commission by booking month</p></div>
+        <div className="flex gap-3 text-[11px] font-semibold text-slate-600 dark:text-slate-300"><span className="inline-flex items-center gap-1.5"><i className="size-2 rounded-full bg-amber-500" />Paid GMV</span><span className="inline-flex items-center gap-1.5"><i className="size-2 rounded-full bg-emerald-500" />Commission</span></div>
+      </div>
+      {months.length === 0 ? (
+        <div className="mt-5 rounded-xl bg-slate-50 p-5 text-center text-sm text-slate-500 dark:bg-slate-800 dark:text-slate-400">No monthly booking data available.</div>
+      ) : (
+        <div role="list" aria-label="Monthly paid booking value and platform commission trends" className="mt-5 space-y-3">
+          {months.map((item) => {
+            const monthLabel = new Date(`${item.month}-01T00:00:00`).toLocaleDateString("en-NG", { month: "short" });
+            const grossWidth = maxGross ? Math.max(item.paidGrossKobo > 0 ? 2 : 0, item.paidGrossKobo / maxGross * 100) : 0;
+            const commissionWidth = maxCommission ? Math.max(item.platformCommission > 0 ? 2 : 0, item.platformCommission / maxCommission * 100) : 0;
+            return (
+              <div key={item.month} role="listitem" className="grid grid-cols-[34px_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
+                <span className="row-span-2 text-xs font-semibold text-slate-500 dark:text-slate-400">{monthLabel}</span>
+                <span className="sr-only">{monthLabel}: paid booking value {formatKobo(item.paidGrossKobo)}; platform commission {formatNaira(item.platformCommission)}.</span>
+                <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full rounded-full bg-amber-500" style={{ width: `${grossWidth}%` }} /></div>
+                <div aria-hidden="true" className="h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className="h-full rounded-full bg-emerald-500" style={{ width: `${commissionWidth}%` }} /></div>
+              </div>
+            );
+          })}
+          <p className="pt-1 text-[11px] text-slate-500 dark:text-slate-400">Each series is scaled independently. Refund totals are shown in the recorded snapshot below.</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function StatusBreakdown({
+  title,
+  rows,
+  total,
+}: {
+  title: string;
+  rows: [string, number, string][];
+  total: number;
+}) {
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex items-center justify-between gap-2"><h2 className="font-bold text-slate-900 dark:text-slate-100">{title}</h2><span className="text-xs text-slate-500 dark:text-slate-400">{total.toLocaleString("en-NG")} total</span></div>
+      <ul aria-label={`${title} breakdown`} className="mt-5 space-y-3">
+        {rows.map(([label, value, color]) => (
+          <li key={label}>
+            <div className="mb-1 flex justify-between gap-2 text-xs"><span className="text-slate-600 dark:text-slate-300">{label}</span><strong className="text-slate-900 dark:text-slate-100">{value.toLocaleString("en-NG")}</strong></div>
+            <div aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className={`h-full rounded-full ${color}`} style={{ width: `${total ? value / total * 100 : 0}%` }} /></div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function FinancialSnapshot({
+  summary,
+  metrics,
+}: {
+  summary: AdminOverviewData["financialSummary"];
+  metrics: AdminOverviewData["metrics"];
+}) {
+  const values = [
+    ["Paid booking value", summary?.paidGrossBookingValueKobo ?? metrics.grossBookingValueKobo, "bg-amber-500"],
+    ["Platform commission", Math.round((summary?.platformCommissionEarned ?? metrics.platformCommissionEarned) * 100), "bg-emerald-500"],
+    ["Partner net", Math.round((summary?.partnerNetAmount ?? 0) * 100), "bg-sky-500"],
+    ["Pending payouts", Math.round((summary?.pendingPartnerPayouts ?? metrics.pendingPartnerPayouts) * 100), "bg-violet-500"],
+    ["Refunded booking value", summary?.refundedBookingValueKobo ?? 0, "bg-rose-500"],
+  ] as const;
+  const maxValue = Math.max(0, ...values.map(([, value]) => value));
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-end justify-between gap-2"><div><h2 className="font-bold text-slate-900 dark:text-slate-100">Recorded financial snapshot</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Values reflect available booking and wallet records; no expense estimate is included.</p></div><span className="text-[11px] text-slate-500 dark:text-slate-400">NGN equivalent</span></div>
+      <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        {values.map(([label, value, color]) => (
+          <div key={label} className="min-w-0">
+            <div className="flex justify-between gap-2 text-[11px]"><span className="truncate text-slate-600 dark:text-slate-300">{label}</span><strong className="shrink-0 text-slate-900 dark:text-slate-100">{formatKobo(value)}</strong></div>
+            <div aria-hidden="true" className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800"><div className={`h-full rounded-full ${color}`} style={{ width: `${maxValue ? value / maxValue * 100 : 0}%` }} /></div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function RecentActivityTable({
+  bookings,
+  onOpenBooking,
+}: {
+  bookings: RecentBooking[];
+  onOpenBooking: (reference: string) => void;
+}) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-wrap items-end justify-between gap-3 px-5 py-4">
+        <div><h2 className="font-bold text-slate-900 dark:text-slate-100">Recent activity</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Latest booking transactions</p></div>
+        <span className="text-xs text-slate-500 dark:text-slate-400">{bookings.length} recent records</span>
+      </div>
+      {bookings.length === 0 ? <div className="px-5 pb-5"><EmptyState>No recent booking activity is available.</EmptyState></div> : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+            <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400"><tr><th className="px-5 py-3">Booking</th><th className="px-5 py-3">Customer</th><th className="px-5 py-3">Date</th><th className="px-5 py-3">Amount</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Payment</th><th className="px-5 py-3"> </th></tr></thead>
+            <tbody>{bookings.slice(0, 8).map((booking) => (
+              <tr key={booking.id} className="border-t border-slate-100 dark:border-slate-800">
+                <td className="px-5 py-3 font-semibold text-slate-900 dark:text-slate-100">{booking.bookingReference}</td>
+                <td className="px-5 py-3 text-slate-700 dark:text-slate-300">{booking.customerName}</td>
+                <td className="px-5 py-3 text-slate-600 dark:text-slate-400">{new Date(booking.createdAt).toLocaleDateString()}</td>
+                <td className="px-5 py-3 font-semibold text-slate-900 dark:text-slate-100">{formatKobo(booking.totalKobo)}</td>
+                <td className="px-5 py-3"><span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${statusClass(booking.status)}`}>{booking.status.replaceAll("_", " ")}</span></td>
+                <td className="px-5 py-3"><span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${statusClass(booking.paymentStatus)}`}>{booking.paymentStatus}</span></td>
+                <td className="px-5 py-3"><button type="button" onClick={() => onOpenBooking(booking.bookingReference)} className="text-xs font-bold text-amber-700 hover:underline dark:text-amber-300">View</button></td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BookingsDirectory({ bookings }: { bookings: RecentBooking[] }) {
+  if (!bookings.length) return <EmptyState>No bookings match this filter.</EmptyState>;
+  return (
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="px-5 py-4"><h2 className="font-bold text-slate-900 dark:text-slate-100">Recent bookings</h2><p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Latest {bookings.length} records returned by the admin overview.</p></div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+          <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400"><tr><th className="px-5 py-3">Booking</th><th className="px-5 py-3">Customer</th><th className="px-5 py-3">Created</th><th className="px-5 py-3">Total</th><th className="px-5 py-3">Booking status</th><th className="px-5 py-3">Payment status</th></tr></thead>
+          <tbody>{bookings.map((booking) => (
+            <tr key={booking.id} className="border-t border-slate-100 dark:border-slate-800">
+              <td className="px-5 py-3 font-semibold text-slate-900 dark:text-slate-100">{booking.bookingReference}</td>
+              <td className="px-5 py-3 text-slate-700 dark:text-slate-300">{booking.customerName}</td>
+              <td className="px-5 py-3 text-slate-600 dark:text-slate-400">{new Date(booking.createdAt).toLocaleString()}</td>
+              <td className="px-5 py-3 font-semibold text-slate-900 dark:text-slate-100">{formatKobo(booking.totalKobo)}</td>
+              <td className="px-5 py-3"><span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${statusClass(booking.status)}`}>{booking.status.replaceAll("_", " ")}</span></td>
+              <td className="px-5 py-3"><span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ring-1 ${statusClass(booking.paymentStatus)}`}>{booking.paymentStatus}</span></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </section>
   );
 }
 
@@ -561,15 +911,33 @@ function VehicleInventory({
   vehicles,
   counts,
   busy,
+  search,
+  onSearch,
+  statusFilter,
+  onStatus,
   onAction,
 }: {
   vehicles: NonNullable<AdminOverviewData["vehicles"]>;
   counts: AdminOverviewData["vehicleCounts"];
   busy: boolean;
+  search: string;
+  onSearch: (value: string) => void;
+  statusFilter: string;
+  onStatus: (value: string) => void;
   onAction: (body: Record<string, unknown>, method: "PATCH" | "DELETE", message: string) => Promise<void>;
 }) {
+  const filteredVehicles = vehicles.filter((vehicle) => {
+    const matchesSearch = `${vehicle.name} ${vehicle.plate_number} ${vehicle.category} ${vehicle.partner?.company_name ?? ""} ${vehicle.partner?.email ?? ""}`.toLowerCase().includes(search.trim().toLowerCase());
+    const status = vehicle.is_suspended ? "suspended" : vehicle.is_available ? "available" : "unavailable";
+    const matchesStatus = statusFilter === "all"
+      || status === statusFilter
+      || (statusFilter === "pending" && !vehicle.is_verified);
+    return matchesSearch && matchesStatus;
+  });
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+    <>
+    <FilterBar search={search} onSearch={onSearch} status={statusFilter} onStatus={onStatus} placeholder="Vehicle, plate, partner, or category" options={[["all", "All statuses"], ["available", "Available"], ["unavailable", "Unavailable"], ["suspended", "Suspended"], ["pending", "Pending verification"]]} />
+    <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-slate-900">Fleet inventory</h2>
@@ -578,7 +946,7 @@ function VehicleInventory({
           </p>
         </div>
       </div>
-      {vehicles.length === 0 ? (
+      {filteredVehicles.length === 0 ? (
         <EmptyState>No vehicles are currently listed.</EmptyState>
       ) : (
         <div className="mt-4 overflow-x-auto">
@@ -593,7 +961,7 @@ function VehicleInventory({
               </tr>
             </thead>
             <tbody>
-              {vehicles.map((vehicle) => (
+              {filteredVehicles.map((vehicle) => (
                 <tr key={vehicle.id} className="border-b border-slate-100 align-top">
                   <td className="p-3">
                     <strong className="block text-slate-900">{vehicle.name}</strong>
@@ -649,12 +1017,11 @@ function VehicleInventory({
               ))}
             </tbody>
           </table>
-          {counts && counts.total > vehicles.length && (
-            <p className="mt-3 text-xs text-slate-700">Showing {vehicles.length} of {counts.total} vehicles.</p>
-          )}
+          <p className="mt-3 text-xs text-slate-700 dark:text-slate-400">Showing {filteredVehicles.length} of {counts?.total ?? vehicles.length} vehicles.</p>
         </div>
       )}
     </section>
+    </>
   );
 }
 
@@ -825,6 +1192,94 @@ function PromoCodeManagement({
         ))}
       </div>
     </section>
+  );
+}
+
+function SettingsPanel({
+  broadcasts,
+  busy,
+  onSend,
+  onOpenPromoCodes,
+}: {
+  broadcasts: AdminBroadcast[];
+  busy: boolean;
+  onSend: (body: Record<string, unknown>) => Promise<boolean>;
+  onOpenPromoCodes: () => void;
+}) {
+  const [audience, setAudience] = useState<"customers" | "partners" | "both">("both");
+  const [subject, setSubject] = useState("");
+  const [message, setMessage] = useState("");
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!subject.trim() || !message.trim()) return;
+    const sent = await onSend({ audience, subject: subject.trim(), message: message.trim() });
+    if (sent) {
+      setSubject("");
+      setMessage("");
+    }
+  }
+
+  return (
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(300px,0.8fr)]">
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6 dark:border-slate-800 dark:bg-slate-900">
+        <div>
+          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Admin controls</h2>
+          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Send an operational update to active customer and partner accounts.</p>
+        </div>
+        <form onSubmit={submit} className="mt-5 space-y-4">
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Audience
+            <select value={audience} onChange={(event) => setAudience(event.target.value as typeof audience)} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
+              <option value="both">Customers and partners</option>
+              <option value="customers">Customers</option>
+              <option value="partners">Partners</option>
+            </select>
+          </label>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Subject
+            <input required value={subject} onChange={(event) => setSubject(event.target.value)} maxLength={180} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
+          </label>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Message
+            <textarea required value={message} onChange={(event) => setMessage(event.target.value)} maxLength={5000} rows={5} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
+          </label>
+          <button type="submit" disabled={busy || !subject.trim() || !message.trim()} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50 dark:bg-amber-400 dark:text-slate-950">
+            {busy ? "Sending…" : "Send and save broadcast"}
+          </button>
+        </form>
+      </section>
+      <div className="space-y-5">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-start justify-between gap-3">
+            <div><h2 className="font-bold text-slate-900 dark:text-slate-100">Promo codes</h2><p className="mt-1 text-sm text-slate-600 dark:text-slate-400">Create offers and manage their active status.</p></div>
+            <button type="button" onClick={onOpenPromoCodes} className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-800 dark:border-slate-700 dark:text-slate-100">Manage</button>
+          </div>
+        </section>
+        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <h2 className="font-bold text-slate-900 dark:text-slate-100">Platform configuration</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-400">Vehicle categories and operational limits are defined by the current platform configuration. No settings write endpoint is available, so this panel does not expose unsaved or non-persistent controls.</p>
+        </section>
+      </div>
+      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2 dark:border-slate-800 dark:bg-slate-900">
+        <h2 className="font-bold text-slate-900 dark:text-slate-100">Broadcast history</h2>
+        {broadcasts.length === 0 ? <div className="mt-4"><EmptyState>No broadcasts have been sent.</EmptyState></div> : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+              <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400"><tr><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Audience</th><th className="px-4 py-3">Recipients</th><th className="px-4 py-3">Sent</th></tr></thead>
+              <tbody>{broadcasts.map((broadcast) => (
+                <tr key={broadcast.id} className="border-t border-slate-100 dark:border-slate-800">
+                  <td className="px-4 py-3 font-semibold text-slate-900 dark:text-slate-100">{broadcast.subject}</td>
+                  <td className="px-4 py-3 capitalize text-slate-600 dark:text-slate-300">{broadcast.audience}</td>
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{broadcast.recipient_count.toLocaleString("en-NG")}</td>
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{new Date(broadcast.created_at).toLocaleString()}</td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }
 

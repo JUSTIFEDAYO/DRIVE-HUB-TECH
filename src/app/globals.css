@@ -134,6 +134,72 @@ input[type="radio"] {
   text-transform: uppercase;
 }
 
+html.dark .admin-shell .bg-white {
+  background-color: #111827;
+}
+
+html.dark .admin-shell .bg-slate-50 {
+  background-color: #172033;
+}
+
+html.dark .admin-shell .bg-slate-100 {
+  background-color: #1e293b;
+}
+
+html.dark .admin-shell .bg-amber-50 {
+  background-color: #2b2414;
+}
+
+html.dark .admin-shell .bg-emerald-50 {
+  background-color: #10261f;
+}
+
+html.dark .admin-shell .bg-rose-50 {
+  background-color: #2b171b;
+}
+
+html.dark .admin-shell .text-slate-900 {
+  color: #f1f5f9;
+}
+
+html.dark .admin-shell .text-slate-800 {
+  color: #e2e8f0;
+}
+
+html.dark .admin-shell .text-slate-700 {
+  color: #cbd5e1;
+}
+
+html.dark .admin-shell .text-slate-600 {
+  color: #b6c2d2;
+}
+
+html.dark .admin-shell .text-slate-500 {
+  color: #94a3b8;
+}
+
+html.dark .admin-shell .text-amber-700,
+html.dark .admin-shell .text-amber-800 {
+  color: #fcd34d;
+}
+
+html.dark .admin-shell .text-emerald-700 {
+  color: #6ee7b7;
+}
+
+html.dark .admin-shell .text-rose-700 {
+  color: #fda4af;
+}
+
+html.dark .admin-shell .border-slate-100,
+html.dark .admin-shell .border-slate-200 {
+  border-color: #334155;
+}
+
+html.dark .admin-shell .border-slate-300 {
+  border-color: #475569;
+}
+
 @media print {
   nav,
   footer,

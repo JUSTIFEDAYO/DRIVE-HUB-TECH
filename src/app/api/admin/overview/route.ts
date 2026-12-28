@@ -9,17 +9,24 @@ const PAGE_SIZE = 500;
 
 async function loadBookingFinancialRows(admin: ReturnType<typeof createSupabaseAdminClient>) {
   const rows: Array<{
+    id: string;
+    booking_reference: string;
+    customer_name: string;
     total_kobo: number;
     payment_status: string;
+    status: string;
     commission_rate: number;
     commission_amount: number;
     partner_net_amount: number;
+    created_at: string;
   }> = [];
 
   for (let from = 0; ; from += PAGE_SIZE) {
     const { data, error } = await admin
       .from("bookings")
-      .select("total_kobo, payment_status, commission_rate, commission_amount, partner_net_amount")
+      .select("id, booking_reference, customer_name, total_kobo, payment_status, status, commission_rate, commission_amount, partner_net_amount, created_at")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(from, from + PAGE_SIZE - 1);
     if (error) return { rows: null, error };
     rows.push(...(data ?? []));
@@ -159,7 +166,38 @@ export async function GET(request: Request) {
 
     let grossBookingValueKobo = 0;
     let commissionEarnedCents = 0;
+    let partnerNetKobo = 0;
+    let refundedBookingValueKobo = 0;
+    const bookingStatusCounts = {
+      pending: 0,
+      confirmed: 0,
+      inProgress: 0,
+      completed: 0,
+      cancelled: 0,
+    };
+    const currentMonth = new Date();
+    currentMonth.setUTCDate(1);
+    currentMonth.setUTCHours(0, 0, 0, 0);
+    const monthlyFinancials = Array.from({ length: 6 }, (_, index) => {
+      const monthDate = new Date(currentMonth);
+      monthDate.setUTCMonth(monthDate.getUTCMonth() - (5 - index));
+      return {
+        month: `${monthDate.getUTCFullYear()}-${String(monthDate.getUTCMonth() + 1).padStart(2, "0")}`,
+        paidGrossKobo: 0,
+        platformCommission: 0,
+      };
+    });
+    const monthlyByKey = new Map(monthlyFinancials.map((month) => [month.month, month]));
     for (const booking of bookingRowsResult.rows ?? []) {
+      if (booking.status === "pending") bookingStatusCounts.pending += 1;
+      else if (booking.status === "confirmed") bookingStatusCounts.confirmed += 1;
+      else if (booking.status === "in_progress") bookingStatusCounts.inProgress += 1;
+      else if (booking.status === "completed") bookingStatusCounts.completed += 1;
+      else if (booking.status === "cancelled") bookingStatusCounts.cancelled += 1;
+
+      if (booking.payment_status === "refunded") {
+        refundedBookingValueKobo += Number(booking.total_kobo);
+      }
       if (booking.payment_status !== "paid") continue;
       try {
         grossBookingValueKobo += Number(booking.total_kobo);
@@ -170,6 +208,12 @@ export async function GET(request: Request) {
           partnerNetAmount: Number(booking.partner_net_amount),
         });
         commissionEarnedCents += Math.round(amounts.commissionAmount * 100);
+        partnerNetKobo += Math.round(amounts.partnerNetAmount * 100);
+        const month = monthlyByKey.get(booking.created_at.slice(0, 7));
+        if (month) {
+          month.paidGrossKobo += Number(booking.total_kobo);
+          month.platformCommission += amounts.commissionAmount;
+        }
       } catch (error) {
         recordError("booking financial calculation", {
           message: error instanceof Error ? error.message : String(error),
@@ -190,6 +234,27 @@ export async function GET(request: Request) {
         completedBookings: completedCount.count ?? 0,
         activeVehicles: activeVehicleCount.count ?? 0,
       },
+      financialSummary: {
+        paidGrossBookingValueKobo: grossBookingValueKobo,
+        platformCommissionEarned: commissionEarnedCents / 100,
+        partnerNetAmount: partnerNetKobo / 100,
+        pendingPartnerPayouts: pendingPayoutCents / 100,
+        refundedBookingValueKobo,
+      },
+      bookingStatusCounts,
+      monthlyFinancials,
+      recentBookings: [...(bookingRowsResult.rows ?? [])]
+        .sort((left, right) => right.created_at.localeCompare(left.created_at))
+        .slice(0, 50)
+        .map((booking) => ({
+          id: booking.id,
+          bookingReference: booking.booking_reference,
+          customerName: booking.customer_name,
+          totalKobo: Number(booking.total_kobo),
+          status: booking.status,
+          paymentStatus: booking.payment_status,
+          createdAt: booking.created_at,
+        })),
       pendingCounts: {
         partners: relevantProfiles.length + unlinkedApplications.length,
         customerKyc: customerKycCount.count ?? 0,
@@ -230,6 +295,16 @@ export async function GET(request: Request) {
         completedBookings: 0,
         activeVehicles: 0,
       },
+      financialSummary: {
+        paidGrossBookingValueKobo: 0,
+        platformCommissionEarned: 0,
+        partnerNetAmount: 0,
+        pendingPartnerPayouts: 0,
+        refundedBookingValueKobo: 0,
+      },
+      bookingStatusCounts: { pending: 0, confirmed: 0, inProgress: 0, completed: 0, cancelled: 0 },
+      monthlyFinancials: [],
+      recentBookings: [],
       pendingCounts: { partners: 0, customerKyc: 0, vehicles: 0, disputes: 0, withdrawals: 0 },
       accountCounts: { customers: 0, partners: 0 },
       vehicleCounts: { total: 0, verified: 0, pending: 0, rejected: 0 },
