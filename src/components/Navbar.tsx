@@ -111,48 +111,48 @@ export function Navbar() {
         </Link>
 
         <div
-          className={`${open ? "flex" : "hidden"} absolute left-0 top-full w-full flex-col gap-5 border-t border-white/10 bg-[#0F172A] px-5 py-5 md:static md:flex md:w-auto md:flex-row md:flex-nowrap md:items-center md:gap-3 md:border-0 md:p-0`}
+          className={`${open ? "flex" : "hidden"} absolute left-0 top-full w-full flex-col gap-5 border-t border-white/10 bg-[#0F172A] px-5 py-5 lg:static lg:flex lg:w-auto lg:flex-row lg:flex-nowrap lg:items-center lg:gap-6 lg:border-0 lg:bg-transparent lg:p-0`}
         >
           <Link
-            className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
-            href="/#services"
-            onClick={() => setOpen(false)}
-          >
-            Services
-          </Link>
-          <Link
-            className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
+            className="whitespace-nowrap text-sm font-bold text-slate-200 transition hover:text-[#F59E0B]"
             href="/#fleet"
             onClick={() => setOpen(false)}
           >
             Fleet
           </Link>
           <Link
-            className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
+            className="whitespace-nowrap text-sm font-bold text-slate-200 transition hover:text-[#F59E0B]"
+            href="/#services"
+            onClick={() => setOpen(false)}
+          >
+            Services
+          </Link>
+          <Link
+            className="whitespace-nowrap text-sm font-bold text-slate-200 transition hover:text-[#F59E0B]"
             href="/book"
             onClick={() => setOpen(false)}
           >
             Book Now
           </Link>
           <Link
-            className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
+            className="whitespace-nowrap text-sm font-bold text-slate-200 transition hover:text-[#F59E0B]"
             href="/#partners"
             onClick={() => setOpen(false)}
           >
             Partner With Us
           </Link>
-          <div className="flex flex-col gap-3 border-t border-white/10 pt-4 md:flex-row md:items-center md:gap-2 md:border-l md:border-t-0 md:pl-3 md:pt-0">
+          <div className="flex flex-col gap-3 border-t border-white/10 pt-4 lg:flex-row lg:items-center lg:gap-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
             {user ? (
               <>
                 <Link
-                  className="whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]"
+                  className="whitespace-nowrap text-sm font-bold text-slate-200 transition hover:text-[#F59E0B]"
                   href={user.role ? dashboardPath(user.role) : "/dashboard"}
                   onClick={() => setOpen(false)}
                 >
                   Dashboard
                 </Link>
                 <button
-                  className="whitespace-nowrap text-left font-bold text-slate-300 hover:text-[#F59E0B]"
+                  className="whitespace-nowrap text-left text-sm font-bold text-slate-300 transition hover:text-[#F59E0B]"
                   type="button"
                   onClick={signOut}
                 >
@@ -162,10 +162,10 @@ export function Navbar() {
             ) : (
               <>
                 <details className="relative">
-                  <summary className="cursor-pointer list-none whitespace-nowrap font-bold text-slate-200 hover:text-[#F59E0B]">
+                  <summary className="cursor-pointer list-none whitespace-nowrap text-sm font-bold text-slate-200 transition hover:text-[#F59E0B]">
                     Log In <span aria-hidden="true">⌄</span>
                   </summary>
-                  <div className="mt-3 flex flex-col gap-3 rounded-xl border border-white/10 bg-[#172338] p-4 md:absolute md:right-0 md:top-full md:z-10 md:mt-4 md:min-w-48 md:shadow-xl">
+                  <div className="mt-3 flex flex-col gap-3 rounded-xl border border-white/10 bg-[#172338] p-4 lg:absolute lg:right-0 lg:top-full lg:z-10 lg:mt-4 lg:min-w-48 lg:shadow-xl">
                     <Link href="/login" onClick={() => setOpen(false)}>
                       Customer Login
                     </Link>
@@ -175,7 +175,7 @@ export function Navbar() {
                   </div>
                 </details>
                 <Link
-                  className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#F59E0B] px-4 font-black text-[#0F172A]"
+                  className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[#F59E0B] px-4 text-sm font-black text-[#0F172A] transition hover:bg-amber-400"
                   href="/register"
                   onClick={() => setOpen(false)}
                 >
@@ -203,7 +203,7 @@ export function Navbar() {
           </button>
           <button
             type="button"
-            className="shrink-0 rounded-lg border border-white/20 px-3 py-2 md:hidden"
+            className="shrink-0 rounded-lg border border-white/20 px-3 py-2 text-sm font-bold lg:hidden"
             aria-expanded={open}
             aria-label="Toggle navigation"
             onClick={() => setOpen((value) => !value)}
@@ -216,10 +216,10 @@ export function Navbar() {
         href="https://wa.me/2349038082709"
         target="_blank"
         rel="noreferrer"
-        className="fixed bottom-5 right-5 z-[60] inline-flex h-14 items-center gap-2 rounded-full bg-[#25D366] px-4 text-sm font-black text-white shadow-xl ring-4 ring-white/20 hover:bg-[#20bd5a] focus:outline-none focus:ring-4 focus:ring-[#25D366]/40"
+        className="fixed bottom-20 right-4 z-40 inline-flex h-11 items-center gap-2 rounded-full bg-[#25D366] px-3.5 text-xs font-black text-white shadow-lg ring-2 ring-white/25 transition hover:bg-[#20bd5a] focus:outline-none focus:ring-4 focus:ring-[#25D366]/40 md:bottom-6 md:right-6 md:h-12 md:px-4 md:text-sm"
         aria-label="Get WhatsApp support"
       >
-        <span aria-hidden="true" className="text-xl">☎</span>
+        <span aria-hidden="true" className="text-lg">☎</span>
         <span className="hidden sm:inline">WhatsApp Support</span>
       </a>
     </nav>
