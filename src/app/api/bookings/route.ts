@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { calculatePricing } from "@/lib/pricing";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import type { AddonCode, CityZone, ServiceTierType } from "@/types/pricing";
+import type { PromoCodeRow } from "@/types/database";
 
 export const runtime = "nodejs";
 
@@ -101,6 +102,7 @@ export async function POST(request: Request) {
   }
 
   let pricing;
+  let validatedPromo: PromoCodeRow | null = null;
   try {
     const supabase = createSupabaseAdminClient();
     const { data: vehicle, error: vehicleError } = await supabase
@@ -191,29 +193,30 @@ export async function POST(request: Request) {
     });
 
     if (input.promoCode) {
-      const { data: promo, error: promoError } = await supabase
+      const { data: promos, error: promoError } = await supabase
         .from("promo_codes")
         .select("*")
-        .ilike("code", input.promoCode.trim().toUpperCase())
-        .eq("is_active", true)
-        .maybeSingle();
+        .limit(5000);
 
-      const now = Date.now();
-      const validUses =
-        promo &&
-        (promo.max_uses === null || Number(promo.used_count) < Number(promo.max_uses)) &&
-        (!promo.expires_at || Date.parse(promo.expires_at) > now);
-
-      if (!validUses) {
-        console.error("Promo code rejected:", { code: input.promoCode, reason: promoError?.message ?? (!promo ? "not_found_or_inactive" : promo.max_uses !== null && Number(promo.used_count) >= Number(promo.max_uses) ? "max_uses_reached" : "expired") });
-        return NextResponse.json({ error: "This promo code is invalid or has expired." }, { status: 400 });
+      if (promoError) {
+        console.error("[bookings] Promo validation query failed:", promoError);
+        return NextResponse.json({ error: "Could not validate this promo code." }, { status: 500 });
       }
 
-      const subtotalBeforeDiscount =
-        pricing.baseTotalKobo +
-        pricing.intercitySurchargeKobo +
-        pricing.addonsTotalKobo +
-        (pricing.lineItems.find((item) => item.code === "chauffeur_fee")?.amountKobo ?? 0);
+      const normalizedCode = input.promoCode.trim().toUpperCase();
+      const promo = (promos ?? []).find((item) => item.code.trim().toUpperCase() === normalizedCode);
+      if (!promo || !promo.is_active) {
+        return NextResponse.json({ error: "This promo code is invalid or inactive." }, { status: 400 });
+      }
+      if (promo.expires_at && (!Number.isFinite(Date.parse(promo.expires_at)) || Date.parse(promo.expires_at) <= Date.now())) {
+        return NextResponse.json({ error: "This promo code has expired." }, { status: 400 });
+      }
+      if (promo.max_uses !== null && Number(promo.used_count) >= Number(promo.max_uses)) {
+        return NextResponse.json({ error: "This promo code has reached its usage limit." }, { status: 400 });
+      }
+      validatedPromo = promo;
+
+      const subtotalBeforeDiscount = pricing.totalKobo;
       let promoDiscountKobo =
         promo.discount_type === "percentage"
           ? Math.floor(subtotalBeforeDiscount * (Number(promo.discount_value) / 100))
@@ -257,7 +260,7 @@ export async function POST(request: Request) {
         intercity_surcharge_kobo: pricing.intercitySurchargeKobo,
         addons_total_kobo: pricing.addonsTotalKobo,
         total_kobo: pricing.totalKobo,
-        promo_code: input.promoCode || null,
+        promo_code: validatedPromo?.code ?? null,
         promo_discount_kobo: pricing.promoDiscountKobo,
         chauffeur_fee_kobo: pricing.lineItems.find((item) => item.code === "chauffeur_fee")?.amountKobo ?? 0,
         status: "pending",
@@ -272,20 +275,35 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: insertError?.message ?? "Booking insert returned no row." }, { status: 500 });
     }
 
-    if (input.promoCode) {
-      const { data: usedPromo, error: usageReadError } = await supabase
-        .from("promo_codes")
-        .select("id, used_count")
-        .ilike("code", input.promoCode.trim().toUpperCase())
-        .eq("is_active", true)
-        .maybeSingle();
-      if (usageReadError) console.error("Booking succeeded but promo usage read failed:", usageReadError);
-      if (usedPromo) {
-        const { error: usageUpdateError } = await supabase
-          .from("promo_codes")
-          .update({ used_count: Number(usedPromo.used_count) + 1 })
-          .eq("id", usedPromo.id);
-        if (usageUpdateError) console.error("Booking succeeded but promo usage update failed:", usageUpdateError);
+    if (validatedPromo) {
+      const { data: usageClaimed, error: usageError } = await supabase.rpc(
+        "increment_promo_code_usage",
+        { p_promo_id: validatedPromo.id },
+      );
+      if (usageError || !usageClaimed) {
+        if (usageError) console.error("[bookings] Atomic promo usage claim failed:", usageError);
+        const { error: deleteError } = await supabase
+          .from("bookings")
+          .delete()
+          .eq("id", booking.id)
+          .eq("payment_status", "unpaid");
+        if (deleteError) {
+          console.error("[bookings] Could not remove booking after promo claim failure:", deleteError);
+          const { error: cancelError } = await supabase
+            .from("bookings")
+            .update({ status: "cancelled" })
+            .eq("id", booking.id)
+            .eq("payment_status", "unpaid");
+          if (cancelError) console.error("[bookings] Could not cancel booking after promo claim failure:", cancelError);
+        }
+        return NextResponse.json(
+          {
+            error: usageError
+              ? `Could not securely reserve promo code usage. Apply supabase/migrations/008_admin_broadcast_and_promo_usage.sql and retry. (${usageError.message}, code ${usageError.code})`
+              : "This promo code reached its usage limit or became inactive. Please apply another code.",
+          },
+          { status: usageError ? 500 : 409 },
+        );
       }
     }
 

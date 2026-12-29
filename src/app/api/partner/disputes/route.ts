@@ -43,6 +43,7 @@ export async function POST(request: Request) {
     .insert({
       dispute_id: disputeId,
       sender_id: userId,
+      sender_role: "partner",
       message,
       evidence_url: evidenceUrl,
     })

@@ -633,44 +633,43 @@ function BookingCard({
                     </a>
                   )}
                   <p className="mt-2 text-xs text-slate-500">
-                    {item.sender_id === booking.viewerId ? "You" : "Partner / Support"} · {new Date(item.created_at).toLocaleString()}
+                    {item.sender_id === booking.viewerId ? "You" : item.sender_role === "admin" ? "Admin" : item.sender_role === "partner" ? "Partner" : "Support"} · {new Date(item.created_at).toLocaleString()}
                   </p>
                 </div>
               ))}
             </div>
-            {booking.dispute.status === "open" || booking.dispute.status === "under_review" ? (
-              <form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); void submit("reply"); }}>
-                <label className="block text-sm font-semibold text-slate-800" htmlFor={`reply-${booking.id}`}>Add a message</label>
-                <textarea
-                  id={`reply-${booking.id}`}
-                  value={message}
-                  onChange={(event) => setMessage(event.target.value)}
-                  rows={3}
-                  maxLength={2000}
-                  className="w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
-                  placeholder="Share an update or answer a question…"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="text-sm font-semibold text-slate-700">
-                    Attach evidence
-                    <input type="file" accept="image/*,.pdf" className="mt-1 block max-w-full text-xs" onChange={(event) => setEvidence(event.currentTarget.files?.[0])} />
-                  </label>
-                  <button disabled={busy} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">
-                    {busy ? "Sending…" : "Send message"}
-                  </button>
-                </div>
-              </form>
-            ) : (
+            {(booking.dispute.status === "resolved_refund" || booking.dispute.status === "resolved_release") && (
               <p className="mt-4 text-sm text-slate-600">
-                This dispute has been resolved{booking.dispute.resolution_note ? `: ${booking.dispute.resolution_note}` : "."}
+                This dispute has been resolved{booking.dispute.resolution_note ? `: ${booking.dispute.resolution_note}` : "."} You can still message Admin about this booking.
               </p>
             )}
+            <form className="mt-4 space-y-3" onSubmit={(event) => { event.preventDefault(); void submit("reply"); }}>
+              <label className="block text-sm font-semibold text-slate-800" htmlFor={`reply-${booking.id}`}>Message Admin about this booking</label>
+              <textarea
+                id={`reply-${booking.id}`}
+                value={message}
+                onChange={(event) => setMessage(event.target.value)}
+                rows={3}
+                maxLength={2000}
+                className="w-full resize-y rounded-xl border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100"
+                placeholder="Share an update or ask Admin a question."
+              />
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="text-sm font-semibold text-slate-700">
+                  Attach evidence
+                  <input type="file" accept="image/*,.pdf" className="mt-1 block max-w-full text-xs" onChange={(event) => setEvidence(event.currentTarget.files?.[0])} />
+                </label>
+                <button disabled={busy} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-60">
+                  {busy ? "Sending..." : "Send message to Admin"}
+                </button>
+              </div>
+            </form>
           </div>
         ) : (
           <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void submit("open"); }}>
             <div>
-              <h3 className="font-bold text-slate-900">Need help with this booking?</h3>
-              <p className="mt-1 text-sm text-slate-600">Report an issue to open a dispute and start a support conversation.</p>
+              <h3 className="font-bold text-slate-900">Message Admin about this booking</h3>
+              <p className="mt-1 text-sm text-slate-600">Your message opens a support conversation that Admin can view and reply to.</p>
             </div>
             <textarea
               value={reason}
@@ -687,7 +686,7 @@ function BookingCard({
                 <input type="file" accept="image/*,.pdf" className="mt-1 block max-w-full text-xs" onChange={(event) => setEvidence(event.currentTarget.files?.[0])} />
               </label>
               <button disabled={busy} className="rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-slate-950 disabled:opacity-60">
-                {busy ? "Opening…" : "Report issue"}
+                {busy ? "Sending…" : "Send message to Admin"}
               </button>
             </div>
           </form>

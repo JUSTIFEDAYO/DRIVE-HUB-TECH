@@ -321,6 +321,10 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      increment_promo_code_usage: {
+        Args: { p_promo_id: string };
+        Returns: boolean;
+      };
       process_paystack_webhook: {
         Args: {
           p_event_id: string;

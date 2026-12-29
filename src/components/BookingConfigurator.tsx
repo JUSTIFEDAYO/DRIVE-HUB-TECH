@@ -56,6 +56,14 @@ export function BookingConfigurator({
   const [endDate, setEndDate] = useState(isoDate(1));
   const [addons, setAddons] = useState<AddonCode[]>([]);
   const [promoCode, setPromoCode] = useState("");
+  const [appliedPromo, setAppliedPromo] = useState<{
+    code: string;
+    discountType: "percentage" | "fixed_ngn";
+    discountValue: number;
+  } | null>(null);
+  const [promoBusy, setPromoBusy] = useState(false);
+  const [promoMessage, setPromoMessage] = useState("");
+  const [promoError, setPromoError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -83,7 +91,7 @@ export function BookingConfigurator({
   const pricing = useMemo(() => {
     if (!selectedVehicle) return null;
     try {
-      return calculatePricing({
+      const pricingInput = {
         serviceTier,
         vehicleDailyRateKobo: Number(selectedVehicle.daily_rate_kobo),
         startDate,
@@ -95,11 +103,62 @@ export function BookingConfigurator({
           Number(selectedVehicle.chauffeur_daily_fee ?? selectedVehicle.chauffeur_daily_rate ?? 0) * 100,
         ),
         cautionDepositKobo: Math.round(Number(selectedVehicle.caution_deposit ?? 0) * 100),
-      });
+      };
+      const beforePromo = calculatePricing(pricingInput);
+      if (!appliedPromo) return beforePromo;
+      const rawDiscount = appliedPromo.discountType === "percentage"
+        ? Math.floor(beforePromo.totalKobo * (appliedPromo.discountValue / 100))
+        : Math.round(appliedPromo.discountValue * 100);
+      const promoDiscountKobo = Math.min(rawDiscount, beforePromo.totalKobo);
+      return promoDiscountKobo > 0
+        ? calculatePricing({ ...pricingInput, promoDiscountKobo })
+        : beforePromo;
     } catch {
       return null;
     }
-  }, [selectedVehicle, serviceTier, startDate, endDate, pickupZone, dropoffZone, addons]);
+  }, [selectedVehicle, serviceTier, startDate, endDate, pickupZone, dropoffZone, addons, appliedPromo]);
+
+  async function applyPromoCode() {
+    const code = promoCode.trim().toUpperCase();
+    if (!code || !pricing) {
+      setPromoError("Enter a promo code after completing the trip details.");
+      setPromoMessage("");
+      return;
+    }
+
+    setPromoBusy(true);
+    setPromoError("");
+    setPromoMessage("");
+    try {
+      const response = await fetch("/api/promo-codes/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, subtotalKobo: pricing.totalKobo + pricing.promoDiscountKobo }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not validate promo code.");
+      const promo = result.promoCode as {
+        code: string;
+        discountType: "percentage" | "fixed_ngn";
+        discountValue: number;
+      };
+      setPromoCode(promo.code);
+      setAppliedPromo(promo);
+      setPromoMessage(`${promo.code} applied.`);
+    } catch (error) {
+      setAppliedPromo(null);
+      setPromoError(error instanceof Error ? error.message : "Could not validate promo code.");
+    } finally {
+      setPromoBusy(false);
+    }
+  }
+
+  function removePromoCode() {
+    setAppliedPromo(null);
+    setPromoCode("");
+    setPromoError("");
+    setPromoMessage("Promo code removed.");
+  }
 
   function toggleAddon(code: AddonCode) {
     setAddons((current) =>
@@ -130,7 +189,7 @@ export function BookingConfigurator({
       startDate,
       endDate,
       addons,
-      promoCode,
+      promoCode: appliedPromo?.code ?? "",
     };
 
     try {
@@ -241,12 +300,28 @@ export function BookingConfigurator({
               className="field uppercase"
               id="promoCode"
               value={promoCode}
-              onChange={(event) => setPromoCode(event.target.value.toUpperCase())}
-              maxLength={30}
+              onChange={(event) => {
+                setPromoCode(event.target.value.toUpperCase());
+                setAppliedPromo(null);
+                setPromoMessage("");
+                setPromoError("");
+              }}
+              maxLength={32}
               placeholder="Enter promo code"
             />
+            {appliedPromo ? (
+              <button type="button" onClick={removePromoCode} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-slate-800">
+                Remove
+              </button>
+            ) : (
+              <button type="button" onClick={() => void applyPromoCode()} disabled={promoBusy || !promoCode.trim() || !pricing} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+                {promoBusy ? "Checking…" : "Apply code"}
+              </button>
+            )}
           </div>
-          <p className="mt-2 text-xs text-slate-500">The code is validated securely during checkout.</p>
+          {promoMessage && <p role="status" className="mt-2 text-sm font-semibold text-emerald-700">{promoMessage}</p>}
+          {promoError && <p role="alert" className="mt-2 text-sm font-semibold text-rose-700">{promoError}</p>}
+          {!promoMessage && !promoError && <p className="mt-2 text-xs text-slate-500">Apply a code to preview your discount. Eligibility is checked again when the booking is created.</p>}
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
@@ -283,10 +358,15 @@ export function BookingConfigurator({
             <div className="mt-5 flex items-end justify-between border-t border-white/15 pt-5">
               <div>
                 <div className="text-sm text-slate-300">{pricing.daysCount} day{pricing.daysCount === 1 ? "" : "s"}</div>
-                <div className="text-sm text-slate-300">Total in NGN</div>
+                <div className="text-sm text-slate-300">{appliedPromo ? "Discounted total" : "Total in NGN"}</div>
               </div>
               <strong className="shrink-0 text-2xl sm:text-3xl">{formatNaira(pricing.totalKobo)}</strong>
             </div>
+            {appliedPromo && pricing.promoDiscountKobo > 0 && (
+              <p className="mt-2 text-right text-sm font-bold text-emerald-300">
+                {appliedPromo.code} saves {formatNaira(pricing.promoDiscountKobo)}
+              </p>
+            )}
             {selectedVehicle && Number(selectedVehicle.caution_deposit ?? 0) > 0 && (
               <div className="mt-4 rounded-xl border border-white/10 bg-white/5 p-3">
                 <div className="flex justify-between gap-3 text-sm">

@@ -5,6 +5,15 @@ import { sendEmailNotification } from "@/lib/notifications";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function databaseFailure(operation: string, error: { message: string; code: string }) {
+  console.error(`[admin/broadcast] ${operation} failed:`, error);
+  const message = `${error.message} (code ${error.code})`;
+  const migrationRequired = ["42P01", "42703", "42501", "PGRST204", "PGRST205"].includes(error.code);
+  return migrationRequired
+    ? `${message}. Apply supabase/migrations/008_admin_broadcast_and_promo_usage.sql and reload the Supabase API schema.`
+    : message;
+}
+
 export async function GET(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -16,7 +25,10 @@ export async function GET(request: Request) {
     .limit(50);
 
   if (error) {
-    return NextResponse.json({ error: "Could not load broadcast history." }, { status: 500 });
+    return NextResponse.json(
+      { error: `Could not load broadcast history: ${databaseFailure("history query", error)}`, code: error.code },
+      { status: 500 },
+    );
   }
 
   return NextResponse.json({ broadcasts: data ?? [] });
@@ -66,7 +78,11 @@ export async function POST(request: Request) {
 
   const { data: recipients, error: recipientsError } = await profilesQuery.limit(1000);
   if (recipientsError) {
-    return NextResponse.json({ error: "Could not load target recipients." }, { status: 500 });
+    console.error("[admin/broadcast] Recipient query failed:", recipientsError);
+    return NextResponse.json(
+      { error: `Could not load target recipients: ${recipientsError.message} (code ${recipientsError.code})`, code: recipientsError.code },
+      { status: 500 },
+    );
   }
 
   const recipientList = (recipients ?? []).filter((r) => Boolean(r.email));
@@ -84,7 +100,13 @@ export async function POST(request: Request) {
     .single();
 
   if (insertError || !broadcast) {
-    return NextResponse.json({ error: "Could not save broadcast message." }, { status: 500 });
+    const detail = insertError
+      ? databaseFailure("insert", insertError)
+      : "Supabase returned no inserted row. (code NO_ROW_RETURNED)";
+    return NextResponse.json(
+      { error: `Could not save broadcast message: ${detail}`, code: insertError?.code ?? "NO_ROW_RETURNED" },
+      { status: 500 },
+    );
   }
 
   try {

@@ -126,3 +126,40 @@ export async function PATCH(request: Request) {
 
   return NextResponse.json({ promoCode: data });
 }
+
+export async function DELETE(request: Request) {
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Request body must be valid JSON." }, { status: 400 });
+  }
+
+  if (!isRecord(body) || !isUuid(body.promoCodeId)) {
+    return NextResponse.json({ error: "A valid promo code is required." }, { status: 400 });
+  }
+
+  const { data, error } = await auth.admin
+    .from("promo_codes")
+    .delete()
+    .eq("id", body.promoCodeId)
+    .select("id, code")
+    .maybeSingle();
+
+  if (error) {
+    console.error("[admin/promo-codes] Could not delete promo code:", error);
+    return NextResponse.json({ error: error.message, code: error.code }, { status: 500 });
+  }
+  if (!data) return NextResponse.json({ error: "Promo code was not found." }, { status: 404 });
+
+  void writeAdminAuditLog(auth.admin, auth.userId, "promo_code_deleted", "promo_code", data.id, {
+    code: data.code,
+  }).catch((auditError) => {
+    console.error("Promo code was deleted but its audit log failed:", auditError);
+  });
+
+  return NextResponse.json({ deletedPromoCodeId: data.id });
+}

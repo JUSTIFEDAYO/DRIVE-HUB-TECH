@@ -13,8 +13,8 @@ import type {
   WithdrawalRow,
 } from "@/types/database";
 
-type Tab = "overview" | "fleet-inventory" | "vehicles" | "bookings" | "users" | "customer-kyc" | "partner-accounts" | "partners" | "promo-codes" | "disputes" | "partner-support" | "withdrawals" | "settings";
-type Section = "overview" | "fleet" | "bookings" | "customers" | "partners" | "promo-codes" | "disputes-support" | "withdrawals" | "settings";
+type Tab = "overview" | "fleet-inventory" | "vehicles" | "bookings" | "deposits" | "users" | "customer-kyc" | "partner-accounts" | "partners" | "promo-codes" | "disputes" | "partner-support" | "withdrawals" | "settings";
+type Section = "overview" | "fleet" | "bookings" | "deposits" | "customers" | "partners" | "promo-codes" | "disputes-support" | "withdrawals" | "settings";
 type AdminOverviewData = {
   metrics: {
     grossBookingValueKobo: number;
@@ -158,6 +158,7 @@ const SECTIONS: { id: Section; label: string; defaultTab: Tab; tabs: { id: Tab; 
   { id: "overview", label: "Overview & Financials", defaultTab: "overview", tabs: [] },
   { id: "fleet", label: "Fleet", defaultTab: "fleet-inventory", tabs: [{ id: "fleet-inventory", label: "Inventory" }, { id: "vehicles", label: "Vehicle verification" }] },
   { id: "bookings", label: "Bookings", defaultTab: "bookings", tabs: [] },
+  { id: "deposits", label: "Caution Deposit Releases", defaultTab: "deposits", tabs: [] },
   { id: "customers", label: "Customers", defaultTab: "users", tabs: [{ id: "users", label: "Customer accounts" }, { id: "customer-kyc", label: "Driver license KYC" }] },
   { id: "partners", label: "Partners", defaultTab: "partner-accounts", tabs: [{ id: "partner-accounts", label: "Partner accounts" }, { id: "partners", label: "Partner verification" }] },
   { id: "promo-codes", label: "Promo Codes", defaultTab: "promo-codes", tabs: [] },
@@ -171,6 +172,7 @@ const TAB_LABELS: Record<Tab, string> = {
   "fleet-inventory": "Fleet inventory",
   vehicles: "Vehicle verification",
   bookings: "Bookings",
+  deposits: "Caution Deposit Releases",
   users: "Customer accounts",
   "customer-kyc": "Driver license KYC",
   "partner-accounts": "Partner accounts",
@@ -190,6 +192,7 @@ function sectionForTab(tab: Tab): Section {
 
 function apiPathForTab(tab: Tab): string | null {
   if (["overview", "fleet-inventory", "bookings", "promo-codes"].includes(tab)) return null;
+  if (tab === "deposits") return "/api/admin/deposits";
   if (tab === "settings") return "/api/admin/broadcast";
   if (tab === "partner-accounts") return "/api/admin/users?role=partner";
   if (tab === "users") return "/api/admin/users?role=user";
@@ -271,7 +274,12 @@ export default function AdminDashboardClient() {
         const datasetPath = apiPathForTab(activeTab);
         const result = await apiRequest(datasetPath ?? "/api/admin/overview");
         if (active) {
-          if (datasetPath) setPayload(result);
+          if (datasetPath) {
+            setPayload(result);
+            if (activeTab === "deposits") {
+              setDepositCandidates((result.deposits as DepositCandidate[] | undefined) ?? []);
+            }
+          }
           else setOverview(result as unknown as AdminOverviewData);
           setLastUpdated(new Date());
         }
@@ -293,7 +301,7 @@ export default function AdminDashboardClient() {
       const overviewRequest = apiRequest("/api/admin/overview");
       const datasetPath = apiPathForTab(activeTab);
       const datasetRequest = datasetPath ? apiRequest(datasetPath) : Promise.resolve(null);
-      const depositsRequest = activeTab === "overview"
+      const depositsRequest = activeTab === "deposits"
         ? apiRequest("/api/admin/deposits")
         : Promise.resolve(null);
       const [overviewResult, datasetResult, depositsResult] = await Promise.allSettled([
@@ -470,7 +478,8 @@ export default function AdminDashboardClient() {
                 : section.id === "customers" ? overview?.pendingCounts.customerKyc
                   : section.id === "partners" ? overview?.pendingCounts.partners
                     : section.id === "disputes-support" ? overview?.pendingCounts.disputes
-                      : section.id === "withdrawals" ? overview?.pendingCounts.withdrawals : null;
+                      : section.id === "withdrawals" ? overview?.pendingCounts.withdrawals
+                        : section.id === "deposits" ? depositCandidates.length : null;
               return (
                 <div key={section.id}>
                   <button
@@ -527,10 +536,6 @@ export default function AdminDashboardClient() {
                 {activeTab === "overview" && overview && (
                   <OverviewFinancials
                     overview={overview}
-                    deposits={depositCandidates}
-                    busy={actionBusy}
-                    onReleaseDeposit={(body) => runAction("/api/admin/deposits", body, "Caution deposit released.")}
-                    onOpenPromoCodes={() => selectTab("promo-codes")}
                     onOpenBookings={(reference) => { setSearch(reference); selectTab("bookings"); setSearch(reference); }}
                   />
                 )}
@@ -548,6 +553,13 @@ export default function AdminDashboardClient() {
                     <FilterBar search={search} onSearch={setSearch} status={statusFilter} onStatus={setStatusFilter} placeholder="Booking reference or customer" options={[["all", "All statuses"], ["pending", "Pending"], ["confirmed", "Confirmed"], ["in_progress", "In progress"], ["completed", "Completed"], ["cancelled", "Cancelled"], ["paid", "Paid"], ["refunded", "Refunded"], ["failed", "Failed"]]} />
                     <BookingsDirectory bookings={filteredBookings} />
                   </>
+                )}
+                {activeTab === "deposits" && (
+                  <DepositReleaseQueue
+                    deposits={depositCandidates}
+                    busy={actionBusy}
+                    onRelease={(body) => runAction("/api/admin/deposits", body, "Caution deposit released.")}
+                  />
                 )}
                 {(activeTab === "users" || activeTab === "partner-accounts") && (
                   <>
@@ -568,10 +580,20 @@ export default function AdminDashboardClient() {
                   </>
                 )}
                 {activeTab === "promo-codes" && overview && (
-                  <PromoCodeManagement promoCodes={overview.promoCodes ?? []} busy={actionBusy} onCreate={(body) => runAction("/api/admin/promo-codes", body, "Promo code created and activated.", "POST")} onToggle={(body) => runAction("/api/admin/promo-codes", body, "Promo code status updated.")} />
+                  <PromoCodeManagement promoCodes={overview.promoCodes ?? []} busy={actionBusy} onCreate={(body) => runAction("/api/admin/promo-codes", body, "Promo code created and activated.", "POST")} onToggle={(body) => runAction("/api/admin/promo-codes", body, "Promo code status updated.")} onDelete={(body) => runAction("/api/admin/promo-codes", body, "Promo code deleted.", "DELETE")} />
                 )}
                 {activeTab === "disputes" && (
-                  <DisputeQueue disputes={(payload.disputes as DisputeQueueItem[] | undefined) ?? []} busy={actionBusy} onAction={(body) => runAction("/api/admin/disputes", body, "Dispute resolved.")} />
+                  <DisputeQueue
+                    disputes={(payload.disputes as DisputeQueueItem[] | undefined) ?? []}
+                    busy={actionBusy}
+                    onAction={(body) => runAction("/api/admin/disputes", body, "Dispute resolved.")}
+                    onReply={async (disputeId, message) => {
+                      const form = new FormData();
+                      form.set("body", message);
+                      await apiRequest(`/api/disputes/${disputeId}/messages`, { method: "POST", body: form });
+                      setRefresh((value) => value + 1);
+                    }}
+                  />
                 )}
                 {activeTab === "partner-support" && (
                   <PartnerSupportInbox
@@ -601,7 +623,17 @@ export default function AdminDashboardClient() {
                       setError("");
                       setNotice("");
                       try {
-                        await apiRequest("/api/admin/broadcast", { method: "POST", body: JSON.stringify(body) });
+                        const saved = await apiRequest("/api/admin/broadcast", { method: "POST", body: JSON.stringify(body) });
+                        const broadcast = saved.broadcast as AdminBroadcast | undefined;
+                        if (broadcast) {
+                          setPayload((current) => ({
+                            ...current,
+                            broadcasts: [
+                              broadcast,
+                              ...((current.broadcasts as AdminBroadcast[] | undefined) ?? []).filter((item) => item.id !== broadcast.id),
+                            ].slice(0, 50),
+                          }));
+                        }
                         setNotice("Broadcast sent and saved.");
                         setRefresh((value) => value + 1);
                         return true;
@@ -629,6 +661,7 @@ function SectionIcon({ section }: { section: Section }) {
     overview: "M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z",
     fleet: "M3 13l2-6h14l2 6v6h-2v-2H5v2H3zM7 7l1-3h8l1 3M6 13h.01M18 13h.01",
     bookings: "M5 4h14v17H5zM8 2v4M16 2v4M8 10h8M8 14h8",
+    deposits: "M12 2v20M17 7H9.5a3.5 3.5 0 0 0 0 7H14a3.5 3.5 0 0 1 0 7H6",
     customers: "M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M20 8v6M17 11h6",
     partners: "M3 21h18M5 21V7l7-4 7 4v14M9 21v-5h6v5M9 9h.01M15 9h.01",
     "promo-codes": "M20 13l-7 7-10-10V3h7zM7 7h.01",
@@ -676,17 +709,9 @@ function EmptyState({ children }: { children: string }) {
 
 function OverviewFinancials({
   overview,
-  deposits,
-  busy,
-  onReleaseDeposit,
-  onOpenPromoCodes,
   onOpenBookings,
 }: {
   overview: AdminOverviewData;
-  deposits: DepositCandidate[];
-  busy: boolean;
-  onReleaseDeposit: (body: Record<string, unknown>) => Promise<void>;
-  onOpenPromoCodes: () => void;
   onOpenBookings: (reference: string) => void;
 }) {
   const metrics = overview.metrics;
@@ -746,14 +771,6 @@ function OverviewFinancials({
       <FinancialSnapshot summary={summary} metrics={metrics} />
       <RecentActivityTable bookings={overview.recentBookings ?? []} onOpenBooking={onOpenBookings} />
 
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5 dark:border-amber-900 dark:bg-amber-950/30">
-        <div>
-          <p className="text-sm font-bold text-slate-900 dark:text-slate-100">Promo Codes</p>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{overview.promoCodes?.length ?? 0} codes · Create, activate, or deactivate offers.</p>
-        </div>
-        <button type="button" onClick={onOpenPromoCodes} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white hover:bg-slate-800 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300">Manage promo codes</button>
-      </section>
-      <DepositReleaseQueue deposits={deposits} busy={busy} onRelease={onReleaseDeposit} />
     </div>
   );
 }
@@ -1108,11 +1125,13 @@ function PromoCodeManagement({
   busy,
   onCreate,
   onToggle,
+  onDelete,
 }: {
   promoCodes: PromoCodeRow[];
   busy: boolean;
   onCreate: (body: Record<string, unknown>) => Promise<void>;
   onToggle: (body: Record<string, unknown>) => Promise<void>;
+  onDelete: (body: Record<string, unknown>) => Promise<void>;
 }) {
   const [code, setCode] = useState("");
   const [discountType, setDiscountType] = useState<"percentage" | "fixed_ngn">("percentage");
@@ -1176,7 +1195,7 @@ function PromoCodeManagement({
                 {promo.expires_at ? ` · Expires ${new Date(promo.expires_at).toLocaleDateString()}` : ""}
               </p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
               <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${promo.is_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
                 {promo.is_active ? "Active" : "Inactive"}
               </span>
@@ -1186,6 +1205,14 @@ function PromoCodeManagement({
                 className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-800 disabled:opacity-50"
               >
                 {promo.is_active ? "Deactivate" : "Activate"}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void onDelete({ promoCodeId: promo.id })}
+                className="rounded-lg border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700 disabled:opacity-50"
+              >
+                Delete
               </button>
             </div>
           </div>
@@ -1642,14 +1669,16 @@ function DisputeQueue({
   disputes,
   busy,
   onAction,
+  onReply,
 }: {
   disputes: DisputeQueueItem[];
   busy: boolean;
   onAction: (body: Record<string, unknown>) => Promise<void>;
+  onReply: (disputeId: string, message: string) => Promise<void>;
 }) {
   if (!disputes.length) return <EmptyState>No disputes have been opened.</EmptyState>;
   return disputes.map((dispute) => (
-    <DisputeCard key={dispute.id} dispute={dispute} busy={busy} onAction={onAction} />
+    <DisputeCard key={dispute.id} dispute={dispute} busy={busy} onAction={onAction} onReply={onReply} />
   ));
 }
 
@@ -1657,13 +1686,34 @@ function DisputeCard({
   dispute,
   busy,
   onAction,
+  onReply,
 }: {
   dispute: DisputeQueueItem;
   busy: boolean;
   onAction: (body: Record<string, unknown>) => Promise<void>;
+  onReply: (disputeId: string, message: string) => Promise<void>;
 }) {
   const [note, setNote] = useState("");
+  const [reply, setReply] = useState("");
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [replyError, setReplyError] = useState("");
   const isResolved = dispute.status === "resolved_refund" || dispute.status === "resolved_release";
+
+  async function submitReply(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const message = reply.trim();
+    if (!message) return;
+    setReplyBusy(true);
+    setReplyError("");
+    try {
+      await onReply(dispute.id, message);
+      setReply("");
+    } catch (error) {
+      setReplyError(error instanceof Error ? error.message : "Could not send the admin reply.");
+    } finally {
+      setReplyBusy(false);
+    }
+  }
   return (
     <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1693,10 +1743,20 @@ function DisputeCard({
           <div key={message.id} className="rounded-xl border border-slate-100 p-3">
             <p className="whitespace-pre-wrap break-words text-sm text-slate-800">{message.message}</p>
             {message.evidenceSignedUrl && <a href={message.evidenceSignedUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex text-sm font-semibold text-amber-700 underline">View evidence</a>}
-            <p className="mt-2 break-all text-xs text-slate-500">{message.sender_id} · {new Date(message.created_at).toLocaleString()}</p>
+            <p className="mt-2 break-all text-xs text-slate-500">{message.sender_role === "admin" ? "Admin" : message.sender_role === "partner" ? "Partner" : "Customer"} ? {new Date(message.created_at).toLocaleString()}</p>
           </div>
         ))}
       </div>
+      <form onSubmit={(event) => void submitReply(event)} className="mt-4 space-y-2 rounded-xl border border-slate-200 p-4">
+        <label className="block text-sm font-semibold text-slate-800">
+          Reply to customer
+          <textarea value={reply} onChange={(event) => setReply(event.target.value)} rows={3} maxLength={2000} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-normal" placeholder="Write a direct reply about this booking or dispute" />
+        </label>
+        {replyError && <p role="alert" className="text-sm font-semibold text-rose-700">{replyError}</p>}
+        <button type="submit" disabled={busy || replyBusy || !reply.trim()} className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white disabled:opacity-50">
+          {replyBusy ? "Sending…" : "Send admin reply"}
+        </button>
+      </form>
       {dispute.resolution_note && <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">Resolution: {dispute.resolution_note}</p>}
       {!isResolved && (
         <div className="mt-5 border-t border-slate-100 pt-4">
