@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createAuthBrowserClient, isMissingAuthSessionError } from "@/app/(auth)/login/auth-client";
 import { InactivityLogout } from "@/components/InactivityLogout";
+import { DonutStatusChart, KpiMetricCard } from "@/components/dashboard/DashboardWidgets";
 import type {
   DisputeMessageRow,
   DisputeRow,

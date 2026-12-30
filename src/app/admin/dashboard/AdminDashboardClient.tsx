@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
+import { DonutStatusChart, KpiMetricCard } from "@/components/dashboard/DashboardWidgets";
 import type {
   DisputeMessageRow,
   DisputeRow,
@@ -534,10 +535,91 @@ export default function AdminDashboardClient() {
             ) : (
               <div className="space-y-5">
                 {activeTab === "overview" && overview && (
-                  <OverviewFinancials
-                    overview={overview}
-                    onOpenBookings={(reference) => { setSearch(reference); selectTab("bookings"); setSearch(reference); }}
-                  />
+                  <>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                      <KpiMetricCard
+                        label="Total Customers"
+                        value={overview.accountCounts?.customers ?? 0}
+                        subtext="Registered customer accounts"
+                        accentColor="#10B981"
+                        sparklineValues={[1, 2, 2, Math.max(1, overview.accountCounts?.customers ?? 0)]}
+                      />
+                      <KpiMetricCard
+                        label="Total Partners"
+                        value={overview.accountCounts?.partners ?? 0}
+                        subtext={`${overview.pendingCounts?.partners ?? 0} pending review`}
+                        badge={overview.pendingCounts?.partners ? `${overview.pendingCounts.partners} pending` : "Up to date"}
+                        accentColor="#F59E0B"
+                        sparklineValues={[1, 1, 2, Math.max(1, overview.accountCounts?.partners ?? 0)]}
+                      />
+                      <KpiMetricCard
+                        label="Active Vehicles"
+                        value={overview.metrics?.activeVehicles ?? overview.vehicleCounts?.verified ?? 0}
+                        subtext={`${overview.vehicleCounts?.total ?? 0} total onboarded`}
+                        accentColor="#10B981"
+                        sparklineValues={[1, Math.max(1, overview.vehicleCounts?.pending ?? 0), Math.max(1, overview.vehicleCounts?.verified ?? 0)]}
+                      />
+                      <KpiMetricCard
+                        label="Total Revenue"
+                        value={formatKobo(overview.metrics?.grossBookingValueKobo ?? 0)}
+                        subtext={`${overview.metrics?.completedBookings ?? 0} completed bookings`}
+                        accentColor="#F59E0B"
+                        sparklineValues={[0, Math.max(1, overview.metrics?.completedBookings ?? 0), Math.max(1, Math.round((overview.metrics?.grossBookingValueKobo ?? 0) / 100000))]}
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Fleet Verification Status</h3>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Live distribution across all onboarded vehicles</p>
+                        <div className="mt-4">
+                          <DonutStatusChart
+                            centerLabel="Total"
+                            centerValue={overview.vehicleCounts?.total ?? 0}
+                            segments={[
+                              { label: "Verified", value: overview.vehicleCounts?.verified ?? 0, color: "#10B981" },
+                              { label: "Pending", value: overview.vehicleCounts?.pending ?? 0, color: "#F59E0B" },
+                              { label: "Rejected", value: overview.vehicleCounts?.rejected ?? 0, color: "#64748B" },
+                            ]}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-[#0F172A]">
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Pending Actions</h3>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Jump straight to items awaiting admin review</p>
+                        <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          {(
+                            [
+                              ["partners", "Partner Verifications", overview.pendingCounts?.partners ?? 0],
+                              ["customer-kyc", "Customer KYC", overview.pendingCounts?.customerKyc ?? 0],
+                              ["vehicles", "Vehicle Approvals", overview.pendingCounts?.vehicles ?? 0],
+                              ["disputes", "Open Disputes", overview.pendingCounts?.disputes ?? 0],
+                              ["withdrawals", "Pending Withdrawals", overview.pendingCounts?.withdrawals ?? 0],
+                              ["deposits", "Deposit Releases", depositCandidates.length],
+                            ] as const
+                          ).map(([tabId, label, count]) => (
+                            <button
+                              key={tabId}
+                              type="button"
+                              onClick={() => selectTab(tabId)}
+                              className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-left text-xs font-bold text-slate-800 transition hover:border-[#F59E0B] hover:bg-amber-50/40 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-100 dark:hover:border-[#F59E0B]"
+                            >
+                              <span>{label}</span>
+                              <span className={`rounded-full px-2 py-0.5 text-[11px] font-black ${count > 0 ? "bg-[#F59E0B] text-[#0F172A]" : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"}`}>
+                                {count}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <OverviewFinancials
+                      overview={overview}
+                      onOpenBookings={(reference) => { setSearch(reference); selectTab("bookings"); setSearch(reference); }}
+                    />
+                  </>
                 )}
                 {activeTab === "fleet-inventory" && overview && (
                   <VehicleInventory vehicles={overview.vehicles ?? []} counts={overview.vehicleCounts} busy={actionBusy} search={search} onSearch={setSearch} statusFilter={statusFilter} onStatus={setStatusFilter} onAction={(body, method, label) => runAction("/api/admin/vehicles", body, label, method)} />
