@@ -4,42 +4,56 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AuthForm } from "@/app/(auth)/login/AuthForm";
 import { AuthPageFrame } from "@/app/(auth)/login/AuthPageFrame";
-import { createAuthBrowserClient, isMissingAuthSessionError } from "@/app/(auth)/login/auth-client";
+import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
 
 export default function PartnerLoginPage() {
   const router = useRouter();
   const supabase = useMemo(() => createAuthBrowserClient(), []);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [sessionError, setSessionError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
+    let timedOut = false;
     const timeout = window.setTimeout(() => {
+      timedOut = true;
       if (active) {
-        setSessionError("Session check timed out. You can still sign in below.");
         setCheckingSession(false);
       }
-    }, 10_000);
+    }, 5_000);
     void (async () => {
       try {
         const { data, error } = await supabase.auth.getSession();
-        if (error && !isMissingAuthSessionError(error)) throw error;
+        if (!active || timedOut || error) return;
         const session = data.session;
-        if (session) {
-          const { data: profile, error: profileError } = await supabase.from("profiles").select("role").eq("id", session.user.id).maybeSingle();
-          if (profileError) throw profileError;
-          if (active && profile?.role === "partner") {
-            router.replace("/partner/dashboard");
-            return;
-          }
-        }
-      } catch (error) {
-        if (active) setSessionError(error instanceof Error ? error.message : "Could not check your session.");
+        if (!session) return;
+
+        const { data: userData, error: userError } = await supabase.auth.getUser(session.access_token);
+        if (
+          !active ||
+          timedOut ||
+          userError ||
+          !userData.user ||
+          userData.user.id !== session.user.id
+        ) return;
+
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("role")
+          .eq("id", userData.user.id)
+          .maybeSingle();
+        if (!active || timedOut || profileError) return;
+        if (profile?.role === "partner") router.replace("/partner/dashboard");
+      } catch {
+        // A failed or expired session check should leave the sign-in form available.
       } finally {
-        if (active) setCheckingSession(false);
+        window.clearTimeout(timeout);
+        if (active && !timedOut) setCheckingSession(false);
       }
     })();
-    return () => { active = false; window.clearTimeout(timeout); };
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
   }, [router, supabase]);
 
   if (checkingSession) {
@@ -52,7 +66,6 @@ export default function PartnerLoginPage() {
       title="Partner log in"
       description="Sign in with an account that has an administrator-approved partner role."
     >
-      {sessionError && <p role="status" className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{sessionError}</p>}
       <AuthForm mode="login" audience="partner" />
     </AuthPageFrame>
   );
