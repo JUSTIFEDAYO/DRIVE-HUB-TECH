@@ -6,18 +6,21 @@ import { useState } from "react";
 const showcaseVehicles = [
   {
     name: "Toyota Highlander",
+    shortName: "Highlander",
     detail: "Premium SUV",
     image: "/images/hero/toyota-highlander.jpg",
     alt: "Toyota Highlander featured in the DriveHub vehicle showcase",
   },
   {
     name: "Toyota Venza",
+    shortName: "Venza",
     detail: "Sleek crossover",
     image: "/images/hero/toyota-venza.jpg",
     alt: "Toyota Venza featured in the DriveHub vehicle showcase",
   },
   {
     name: "Toyota Camry",
+    shortName: "Camry",
     detail: "Muscle Camry · Executive sedan",
     image: "/images/hero/toyota-muscle-camry.jpg",
     alt: "Muscle Camry featured in the DriveHub vehicle showcase",
@@ -91,20 +94,17 @@ export function CuratedHeroShowcase({ readyCount }: { readyCount: number }) {
             type="button"
             aria-pressed={index === activeIndex}
             onClick={() => selectSlide(index)}
-            className={`flex min-w-0 items-center gap-2 rounded-xl border p-2 text-left transition sm:gap-3 sm:p-3 ${
+            className={`flex min-h-10 min-w-0 items-center justify-center gap-2 rounded-xl border px-1.5 py-2 text-center transition ${
               index === activeIndex
                 ? "border-[#F59E0B] bg-[#F59E0B]/15"
                 : "border-white/10 bg-white/5 hover:border-white/25 hover:bg-white/10"
             }`}
           >
-            <span className="relative hidden h-10 w-14 shrink-0 overflow-hidden rounded-lg sm:block">
-              <Image src={item.image} alt="" fill sizes="56px" className="object-cover" />
+            <span className="relative hidden h-7 w-10 shrink-0 overflow-hidden rounded-md lg:block">
+              <Image src={item.image} alt="" fill sizes="40px" className="object-cover" />
             </span>
-            <span className="min-w-0">
-              <span className={`block truncate text-[11px] font-black sm:text-xs ${index === activeIndex ? "text-white" : "text-slate-300"}`}>
-                {item.name}
-              </span>
-              <span className="mt-0.5 block truncate text-[10px] text-slate-400 sm:text-[11px]">{item.detail}</span>
+            <span className={`whitespace-nowrap text-[11px] font-black sm:text-xs ${index === activeIndex ? "text-white" : "text-slate-300"}`}>
+              {item.shortName}
             </span>
           </button>
         ))}

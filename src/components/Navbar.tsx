@@ -216,11 +216,11 @@ export function Navbar() {
         href="https://wa.me/2349038082709"
         target="_blank"
         rel="noreferrer"
-        className="fixed bottom-20 right-4 z-40 inline-flex h-11 items-center gap-2 rounded-full bg-[#25D366] px-3.5 text-xs font-black text-white shadow-lg ring-2 ring-white/25 transition hover:bg-[#20bd5a] focus:outline-none focus:ring-4 focus:ring-[#25D366]/40 md:bottom-6 md:right-6 md:h-12 md:px-4 md:text-sm"
+        className="fixed bottom-20 right-4 z-40 inline-flex h-11 w-11 items-center justify-center gap-0 rounded-full bg-[#25D366] px-0 text-xs font-black text-white shadow-lg ring-2 ring-white/25 transition hover:bg-[#20bd5a] focus:outline-none focus:ring-4 focus:ring-[#25D366]/40 md:bottom-4 md:right-4 md:size-10 2xl:bottom-6 2xl:right-6 2xl:h-12 2xl:w-auto 2xl:gap-2 2xl:px-4 2xl:text-sm"
         aria-label="Get WhatsApp support"
       >
         <span aria-hidden="true" className="text-lg">☎</span>
-        <span className="hidden sm:inline">WhatsApp Support</span>
+        <span className="hidden 2xl:inline">WhatsApp Support</span>
       </a>
     </nav>
   );
