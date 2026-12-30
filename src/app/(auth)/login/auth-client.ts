@@ -1,14 +1,28 @@
 "use client";
 
-import { createBrowserClient } from "@supabase/ssr";
-import type { Database } from "@/types/database";
+import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export function createAuthBrowserClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anonKey) {
-    throw new Error("Supabase public environment variables are not configured.");
+  return createSupabaseBrowserClient();
+}
+
+export function isMissingAuthSessionError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as { name?: unknown; message?: unknown };
+  return candidate.name === "AuthSessionMissingError" ||
+    (typeof candidate.message === "string" && /auth session missing/i.test(candidate.message));
+}
+
+export async function waitForAuthSession(
+  supabase: ReturnType<typeof createAuthBrowserClient>,
+  expectedUserId: string,
+) {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const { data, error } = await supabase.auth.getSession();
+    if (error && !isMissingAuthSessionError(error)) throw error;
+    if (data.session?.user.id === expectedUserId) return data.session;
+    await new Promise((resolve) => window.setTimeout(resolve, 50));
   }
 
-  return createBrowserClient<Database>(url, anonKey);
+  return null;
 }

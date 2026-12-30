@@ -2,14 +2,12 @@ import Link from "next/link";
 import { PartnerForm } from "@/components/PartnerForm";
 import { FleetSection } from "@/components/fleet/FleetSection";
 import { VerificationBadge } from "@/components/VerificationBadge";
+import { CuratedHeroShowcase } from "@/components/CuratedHeroShowcase";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import type { VehicleRow } from "@/types/database";
 
 export const dynamic = "force-dynamic";
-
-const FALLBACK_HERO_IMAGE =
-  "https://images.unsplash.com/photo-1549317661-bd32c8ce0db2?auto=format&fit=crop&w=1200&q=85";
 
 const tiers = [
   {
@@ -61,8 +59,6 @@ export default async function HomePage() {
     verifiedVehicleCount = vehicles.length;
   }
 
-  const heroImageUrl = vehicles.find((v) => Boolean(v.image_url))?.image_url ?? FALLBACK_HERO_IMAGE;
-
   return (
     <>
       <section className="relative overflow-hidden bg-[#0F172A] text-white">
@@ -97,22 +93,7 @@ export default async function HomePage() {
           </div>
 
           <div className="space-y-4">
-            <div className="relative overflow-hidden rounded-3xl border border-white/15 bg-slate-900 shadow-2xl">
-              <img
-                src={heroImageUrl}
-                alt="Executive DriveHub vehicle available across Akure and Ondo City"
-                className="h-56 w-full object-cover sm:h-64 lg:h-72"
-              />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0F172A]/80 via-transparent to-transparent" />
-              <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2 text-xs font-bold text-white">
-                <span className="rounded-full bg-[#0F172A]/80 px-3 py-1 backdrop-blur">
-                  Verified Executive Fleet
-                </span>
-                <span className="rounded-full bg-[#F59E0B] px-3 py-1 text-[#0F172A]">
-                  {verifiedVehicleCount > 0 ? `${verifiedVehicleCount} Ready Now` : "Live Dispatch"}
-                </span>
-              </div>
-            </div>
+            <CuratedHeroShowcase readyCount={verifiedVehicleCount} />
 
             <div className="rounded-3xl border border-white/10 bg-white/5 p-4 backdrop-blur-sm">
               <div className="rounded-2xl bg-white p-5 text-[#0F172A]">

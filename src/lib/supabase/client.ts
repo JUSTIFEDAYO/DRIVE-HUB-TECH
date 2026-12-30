@@ -1,9 +1,9 @@
 "use client";
 
-import { createClient } from "@supabase/supabase-js";
+import { createBrowserClient } from "@supabase/ssr";
 import type { Database } from "@/types/database";
 
-/** A browser client using only the public Supabase anon key. */
+/** A cookie-backed browser client shared by sign-in and dashboard screens. */
 export function createSupabaseBrowserClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -11,5 +11,5 @@ export function createSupabaseBrowserClient() {
     throw new Error("Supabase public environment variables are not configured.");
   }
 
-  return createClient<Database>(url, anonKey);
+  return createBrowserClient<Database>(url, anonKey);
 }

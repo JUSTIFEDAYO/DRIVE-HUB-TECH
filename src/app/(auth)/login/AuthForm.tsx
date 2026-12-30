@@ -4,7 +4,7 @@ import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ProfileRole } from "@/types/database";
-import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
+import { createAuthBrowserClient, waitForAuthSession } from "@/app/(auth)/login/auth-client";
 
 type AuthAudience = "customer" | "partner" | "admin";
 type AccountType = "user" | "partner";
@@ -115,6 +115,11 @@ export function AuthForm({
       });
       if (loginError) throw loginError;
       if (!data.user) throw new Error("Could not load the signed-in account.");
+
+      const persistedSession = await waitForAuthSession(supabase, data.user.id);
+      if (!persistedSession) {
+        throw new Error("Sign-in succeeded, but the session could not be saved. Please try again.");
+      }
 
       const { data: profile, error: profileError } = await supabase
         .from("profiles")

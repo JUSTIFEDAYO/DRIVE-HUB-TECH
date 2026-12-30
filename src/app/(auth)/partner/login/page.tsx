@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AuthForm } from "@/app/(auth)/login/AuthForm";
 import { AuthPageFrame } from "@/app/(auth)/login/AuthPageFrame";
-import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
+import { createAuthBrowserClient, isMissingAuthSessionError } from "@/app/(auth)/login/auth-client";
 
 export default function PartnerLoginPage() {
   const router = useRouter();
@@ -22,10 +22,11 @@ export default function PartnerLoginPage() {
     }, 10_000);
     void (async () => {
       try {
-        const { data: { user }, error } = await supabase.auth.getUser();
-        if (error) throw error;
-        if (user) {
-          const { data: profile, error: profileError } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
+        const { data, error } = await supabase.auth.getSession();
+        if (error && !isMissingAuthSessionError(error)) throw error;
+        const session = data.session;
+        if (session) {
+          const { data: profile, error: profileError } = await supabase.from("profiles").select("role").eq("id", session.user.id).maybeSingle();
           if (profileError) throw profileError;
           if (active && profile?.role === "partner") {
             router.replace("/partner/dashboard");

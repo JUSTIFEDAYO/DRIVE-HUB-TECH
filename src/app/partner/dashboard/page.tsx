@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { createAuthBrowserClient, isMissingAuthSessionError } from "@/app/(auth)/login/auth-client";
 import { InactivityLogout } from "@/components/InactivityLogout";
 import type {
   DisputeMessageRow,
@@ -91,7 +91,7 @@ function VerificationBadge({ status }: { status: ProfileRow["verification_status
 
 export default function PartnerDashboardPage() {
   const router = useRouter();
-  const supabase = useMemo(() => createSupabaseBrowserClient(), []);
+  const supabase = useMemo(() => createAuthBrowserClient(), []);
 
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
@@ -223,7 +223,13 @@ export default function PartnerDashboardPage() {
         if (mounted && !timedOut) setAuthChecked(true);
       } catch (error) {
         if (mounted && !timedOut) {
-          setAuthError(error instanceof Error ? error.message : "Could not check your session.");
+          if (isMissingAuthSessionError(error)) {
+            setAccessToken(null);
+            setAuthError(null);
+            router.replace("/partner/login");
+          } else {
+            setAuthError(error instanceof Error ? error.message : "Could not check your session.");
+          }
           setAuthChecked(true);
         }
       }
