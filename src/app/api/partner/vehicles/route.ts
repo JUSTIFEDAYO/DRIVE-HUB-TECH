@@ -248,19 +248,45 @@ export async function PATCH(request: Request) {
     updates.transmission = body.transmission.trim();
   }
 
-  const { data: vehicle, error } = await admin
+  const isMakingAvailable = updates.is_available === true;
+  if (isMakingAvailable) {
+    const { data: current, error: currentError } = await admin
+      .from("vehicles")
+      .select("id, is_suspended")
+      .eq("id", vehicleId)
+      .eq("partner_id", fleetPartner.id)
+      .maybeSingle();
+    if (currentError) {
+      return NextResponse.json({ error: "Could not check whether this vehicle can be made available." }, { status: 500 });
+    }
+    if (!current) {
+      return NextResponse.json({ error: "Vehicle not found or not owned by this partner." }, { status: 404 });
+    }
+    if (current.is_suspended) {
+      return NextResponse.json({ error: "This vehicle was removed from the active fleet by Admin." }, { status: 409 });
+    }
+  }
+
+  let updateQuery = admin
     .from("vehicles")
     .update(updates)
     .eq("id", vehicleId)
-    .eq("partner_id", fleetPartner.id)
-    .select("*")
-    .single();
+    .eq("partner_id", fleetPartner.id);
+  if (isMakingAvailable) updateQuery = updateQuery.eq("is_suspended", false);
+  const { data: vehicle, error } = await updateQuery.select("*").maybeSingle();
 
-  if (error || !vehicle) {
+  if (error) {
     return NextResponse.json(
-      { error: error?.message ?? "Vehicle not found or not owned by this partner." },
+      { error: error.message },
       { status: 404 },
     );
+  }
+  if (!vehicle) {
+    return NextResponse.json({
+      error: isMakingAvailable
+        ? "This vehicle was removed from the active fleet by Admin."
+        : "Vehicle not found or not owned by this partner.",
+    }, { status: isMakingAvailable ? 409 : 404 });
   }
 
   return NextResponse.json({ vehicle });

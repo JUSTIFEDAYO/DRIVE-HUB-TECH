@@ -148,20 +148,50 @@ export async function DELETE(request: Request) {
   if (!isRecord(body) || !isUuid(body.vehicleId)) {
     return NextResponse.json({ error: "A valid vehicle is required." }, { status: 400 });
   }
+  const vehicleId = body.vehicleId;
+
+  const archiveVehicle = async () => {
+    const { data, error } = await auth.admin
+      .from("vehicles")
+      .update({ is_available: false, is_suspended: true })
+      .eq("id", vehicleId)
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      console.error("[admin/vehicles] Archive failed:", error.message);
+      return NextResponse.json({ error: "Could not remove the vehicle from the active fleet." }, { status: 500 });
+    }
+    if (!data) return NextResponse.json({ error: "Vehicle was not found." }, { status: 404 });
+    try {
+      await writeAdminAuditLog(auth.admin, auth.userId, "vehicle_archived", "vehicle", data.id, {
+        reason: "booking_history_preserved",
+      });
+    } catch (auditError) {
+      console.error("[admin/vehicles] Non-blocking archive audit log error:", auditError);
+    }
+    return NextResponse.json({ archived: true });
+  };
+
+  const { count, error: bookingLookupError } = await auth.admin
+    .from("bookings")
+    .select("id", { count: "exact", head: true })
+    .eq("vehicle_id", vehicleId);
+  if (bookingLookupError) {
+    console.error("[admin/vehicles] Booking history lookup failed:", bookingLookupError.message);
+    return NextResponse.json({ error: "Could not check whether this vehicle has booking history." }, { status: 500 });
+  }
+  if ((count ?? 0) > 0) return archiveVehicle();
 
   const { data, error } = await auth.admin
     .from("vehicles")
     .delete()
-    .eq("id", body.vehicleId)
+    .eq("id", vehicleId)
     .select("id")
     .maybeSingle();
+  if (error?.code === "23503") return archiveVehicle();
   if (error) {
     console.error("[admin/vehicles] Delete failed:", error.message);
-    return NextResponse.json({
-      error: error.code === "23503"
-        ? "This vehicle is referenced by booking history and cannot be deleted."
-        : "Could not delete the vehicle.",
-    }, { status: error.code === "23503" ? 409 : 500 });
+    return NextResponse.json({ error: "Could not delete the vehicle." }, { status: 500 });
   }
   if (!data) return NextResponse.json({ error: "Vehicle was not found." }, { status: 404 });
   try {
@@ -169,5 +199,5 @@ export async function DELETE(request: Request) {
   } catch (auditError) {
     console.error("[admin/vehicles] Non-blocking audit log error:", auditError);
   }
-  return NextResponse.json({ deleted: true });
+  return NextResponse.json({ deleted: true, archived: false });
 }

@@ -369,8 +369,12 @@ export default function AdminDashboardClient() {
     setError("");
     setNotice("");
     try {
-      await apiRequest(path, { method, body: JSON.stringify(body) });
-      setNotice(message);
+      const result = await apiRequest(path, { method, body: JSON.stringify(body) });
+      setNotice(
+        path === "/api/admin/vehicles" && method === "DELETE" && result.archived === true
+          ? "Vehicle archived and removed from the active fleet. Booking history was kept."
+          : message,
+      );
       setRefresh((value) => value + 1);
     } catch (actionError) {
       setError(actionError instanceof Error ? actionError.message : "The action could not be completed.");
@@ -1102,13 +1106,13 @@ function VehicleInventory({
                         type="button"
                         disabled={busy}
                         onClick={() => {
-                          if (window.confirm(`Permanently delete ${vehicle.name}? This cannot be undone.`)) {
-                            void onAction({ vehicleId: vehicle.id }, "DELETE", "Vehicle deleted.");
+                          if (window.confirm(`Remove ${vehicle.name} from the active fleet? Vehicles with booking history will be archived so past bookings remain intact; vehicles without booking history will be permanently deleted.`)) {
+                            void onAction({ vehicleId: vehicle.id }, "DELETE", "Vehicle permanently deleted.");
                           }
                         }}
                         className="rounded-lg border border-rose-300 px-2.5 py-1.5 text-xs font-bold text-rose-800 disabled:opacity-50"
                       >
-                        Delete
+                        Remove from fleet
                       </button>
                     </div>
                   </td>

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { calculatePricing } from "@/lib/pricing";
 import type { AddonCode, CityZone, ServiceTierType } from "@/types/pricing";
 import type { VehicleRow } from "@/types/database";
-import { formatNaira } from "@/components/format";
+import { formatNaira, formatZone } from "@/components/format";
 
 const tierOptions: Array<{ value: ServiceTierType; label: string }> = [
   { value: "chauffeur", label: "Chauffeur-Driven" },
@@ -212,6 +212,41 @@ export function BookingConfigurator({
   return (
     <form onSubmit={submit} className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)]">
       <div className="space-y-6">
+        {selectedVehicle && (
+          <section aria-label="Selected vehicle summary" className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm md:p-1">
+            <div className="grid min-w-0 grid-cols-1 sm:grid-cols-[180px_minmax(0,1fr)]">
+              {selectedVehicle.image_url ? (
+                <img
+                  src={selectedVehicle.image_url}
+                  alt={selectedVehicle.name}
+                  className="h-44 w-full object-cover sm:h-full sm:min-h-40"
+                />
+              ) : (
+                <div className="flex h-44 items-center justify-center bg-slate-100 text-sm font-semibold text-slate-500 sm:h-full sm:min-h-40">
+                  Vehicle photo unavailable
+                </div>
+              )}
+              <div className="min-w-0 p-4 sm:p-5">
+                <p className="text-xs font-black uppercase tracking-[0.14em] text-amber-700">Your selected vehicle</p>
+                <div className="mt-1 flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 className="text-xl font-black text-slate-900">{selectedVehicle.name}</h2>
+                  <p className="font-black text-slate-900">{formatNaira(Number(selectedVehicle.daily_rate_kobo))}<span className="ml-1 text-xs font-semibold text-slate-500">/ day</span></p>
+                </div>
+                <p className="mt-1 text-sm capitalize text-slate-600">{selectedVehicle.category.replaceAll("_", " ")}</p>
+                <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">Pickup</dt>
+                    <dd className="mt-1 font-semibold text-slate-800">{formatZone(pickupZone)} · {startDate}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-bold uppercase tracking-wide text-slate-500">Dropoff</dt>
+                    <dd className="mt-1 font-semibold text-slate-800">{formatZone(dropoffZone)} · {endDate}</dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+          </section>
+        )}
         <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-6">
           <h2 className="text-lg font-black">1. Choose a service tier</h2>
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

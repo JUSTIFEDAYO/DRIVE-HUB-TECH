@@ -129,18 +129,25 @@ export async function POST(request: Request) {
         .select("id, status, payment_status, created_at")
         .eq("vehicle_id", input.vehicleId)
         .in("status", ["confirmed", "in_progress", "pending"])
-        .lt("start_date", input.endDate)
-        .gt("end_date", input.startDate),
+        .lte("start_date", input.endDate)
+        .gte("end_date", input.startDate),
       supabase
         .from("vehicle_blackout_dates")
         .select("id")
         .eq("vehicle_id", input.vehicleId)
-        .lt("start_date", input.endDate)
-        .gt("end_date", input.startDate),
+        .lte("start_date", input.endDate)
+        .gte("end_date", input.startDate),
     ]);
-    if (overlappingBookings.error || blackoutDates.error) {
-      console.error("Booking availability check failed:", overlappingBookings.error ?? blackoutDates.error);
-      return NextResponse.json({ error: "Could not verify vehicle availability for those dates." }, { status: 500 });
+    const availabilityError = overlappingBookings.error ?? blackoutDates.error;
+    if (availabilityError) {
+      console.error("[bookings] Availability query failed:", {
+        bookings: overlappingBookings.error,
+        blackoutDates: blackoutDates.error,
+      });
+      return NextResponse.json({
+        error: `Could not verify vehicle availability: ${availabilityError.message}`,
+        code: availabilityError.code,
+      }, { status: 500 });
     }
     const pendingCutoff = Date.now() - PENDING_HOLD_MS;
     const blockingBooking = (overlappingBookings.data ?? []).find((booking) =>

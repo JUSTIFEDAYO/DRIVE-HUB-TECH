@@ -346,7 +346,7 @@ export default function DashboardClient() {
                 {showKyc ? "Hide verification" : "Self-drive verification"}
               </button>
             )}
-            <a href="#bookings" className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50">
+            <a href="#customer-support" className="rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-800 hover:bg-slate-50">
               Dispute / Help & Support
             </a>
           </div>
@@ -395,7 +395,25 @@ export default function DashboardClient() {
         </section>
         )}
 
-        <section id="bookings">
+        <section id="customer-support" className="mb-8 scroll-mt-24 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <h2 className="text-xl font-bold text-slate-900">Dispute / Help &amp; Support</h2>
+          <p className="mt-1 text-sm leading-6 text-slate-600">
+            Choose a booking to send Admin a dispute or support message. Replies appear in that booking&apos;s conversation.
+          </p>
+          {bookings.length > 0 ? (
+            <div className="mt-4 flex flex-wrap gap-2">
+              {bookings.map((booking) => (
+                <a key={booking.id} href={`#support-${booking.id}`} className="rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-800 hover:bg-slate-50">
+                  {booking.booking_reference}
+                </a>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-slate-600">Once you have a booking, its support form will appear here.</p>
+          )}
+        </section>
+
+        <section id="bookings" className="scroll-mt-24">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-2xl font-bold text-slate-900">Your bookings</h2>
             <span className="text-sm text-slate-500">{bookings.length} booking{bookings.length === 1 ? "" : "s"}</span>
