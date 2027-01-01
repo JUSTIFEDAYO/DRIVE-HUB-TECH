@@ -59,8 +59,17 @@ export async function POST(request: Request) {
   const cautionDeposit = Number(body.cautionDeposit ?? 0);
   const chauffeurDailyRate = Number(body.chauffeurDailyRate ?? 0);
   const images = Array.isArray(body.images)
-    ? body.images.filter((img): img is string => typeof img === "string" && img.trim().length > 0)
+    ? [...new Set(body.images.flatMap((media) => {
+        if (typeof media !== "string" || !media.trim()) return [];
+        try {
+          const url = new URL(media.trim());
+          return url.protocol === "http:" || url.protocol === "https:" ? [url.toString()] : [];
+        } catch {
+          return [];
+        }
+      }))]
     : [];
+  const firstImageUrl = images.find((url) => !/\.(mp4|webm|mov|m4v)(?:[?#].*)?$/i.test(url)) ?? null;
 
   if (!make || !model || !year || !plateNumber || !VALID_CATEGORIES.includes(category)) {
     return NextResponse.json(
@@ -120,7 +129,7 @@ export async function POST(request: Request) {
       home_zone: homeZone,
       is_verified: false,
       is_available: true,
-      image_url: images[0] ?? null,
+      image_url: firstImageUrl,
       images,
       caution_deposit: Number.isFinite(cautionDeposit) && cautionDeposit >= 0 ? cautionDeposit : 0,
       chauffeur_daily_rate:

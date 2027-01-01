@@ -6,8 +6,11 @@ import { useRouter } from "next/navigation";
 import { createAuthBrowserClient } from "@/app/(auth)/login/auth-client";
 import { InactivityLogout } from "@/components/InactivityLogout";
 import { FleetSection } from "@/components/fleet/FleetSection";
+import { BroadcastFeed } from "@/components/BroadcastFeed";
+import { KpiMetricCard } from "@/components/dashboard/DashboardWidgets";
 import type {
   BookingRow,
+  BroadcastMessageRow,
   DisputeMessageRow,
   DisputeRow,
   ProfileRow,
@@ -54,6 +57,8 @@ function statusStyle(status: string) {
 export default function DashboardClient() {
   const router = useRouter();
   const [bookings, setBookings] = useState<BookingView[]>([]);
+  const [broadcasts, setBroadcasts] = useState<BroadcastMessageRow[]>([]);
+  const [broadcastError, setBroadcastError] = useState("");
   const [profile, setProfile] = useState<ProfileRow | null>(null);
   const [userId, setUserId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -64,6 +69,7 @@ export default function DashboardClient() {
 
   const loadDashboard = useCallback(async () => {
     setError("");
+    setBroadcastError("");
     try {
       const supabase = createAuthBrowserClient();
       const {
@@ -78,11 +84,25 @@ export default function DashboardClient() {
       }
 
       setUserId(user.id);
-      const [{ data: profileRow, error: profileError }, { data: owned, error: ownedError }] =
+      const [{ data: profileRow, error: profileError }, { data: owned, error: ownedError }, broadcastResult] =
         await Promise.all([
           supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
           supabase.from("bookings").select("*").eq("customer_id", user.id),
+          supabase
+            .from("broadcast_messages")
+            .select("id, admin_id, audience, subject, body, recipient_count, created_at, expires_at")
+            .in("audience", ["customers", "both", "all"])
+            .or(`expires_at.is.null,expires_at.gt.${new Date().toISOString()}`)
+            .order("created_at", { ascending: false })
+            .limit(20),
         ]);
+      if (broadcastResult.error) {
+        console.error("[customer/dashboard] Broadcast query failed:", broadcastResult.error.message);
+        setBroadcasts([]);
+        setBroadcastError("DriveHub updates could not be loaded.");
+      } else {
+        setBroadcasts((broadcastResult.data as BroadcastMessageRow[] | null) ?? []);
+      }
       if (profileError) throw new Error(`Could not load your profile: ${profileError.message}`);
       if (ownedError) throw new Error(`Could not load your bookings: ${ownedError.message}`);
 
@@ -208,7 +228,9 @@ export default function DashboardClient() {
     window.addEventListener("focus", refreshWhenVisible);
     window.addEventListener("drivehub:booking-created", refreshAfterBooking);
     document.addEventListener("visibilitychange", refreshWhenVisible);
+    const interval = window.setInterval(refreshWhenVisible, 30_000);
     return () => {
+      window.clearInterval(interval);
       window.removeEventListener("focus", refreshWhenVisible);
       window.removeEventListener("drivehub:booking-created", refreshAfterBooking);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
@@ -351,6 +373,11 @@ export default function DashboardClient() {
             </a>
           </div>
         </div>
+
+        <section className="mb-8">
+          <BroadcastFeed broadcasts={broadcasts} />
+          {broadcastError && <p className="mt-2 text-sm font-semibold text-rose-700" role="status">{broadcastError}</p>}
+        </section>
 
         <section className="mb-8">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">

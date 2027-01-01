@@ -4,11 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createAuthBrowserClient, isMissingAuthSessionError } from "@/app/(auth)/login/auth-client";
 import { InactivityLogout } from "@/components/InactivityLogout";
+import { BroadcastFeed } from "@/components/BroadcastFeed";
 import { DonutStatusChart, KpiMetricCard } from "@/components/dashboard/DashboardWidgets";
 import type {
   DisputeMessageRow,
   DisputeRow,
+  BroadcastMessageRow,
   FleetPartnerRow,
+  PartnerBookingNotificationRow,
   PartnerWalletRow,
   ProfileRow,
   VehicleCategory,
@@ -27,6 +30,20 @@ type DashboardPayload = {
   disputes: DisputeRow[];
   disputeMessages: DisputeMessageRow[];
   blackoutDates: VehicleBlackoutDateRow[];
+  activeBookings: Array<{
+    id: string;
+    booking_reference: string;
+    customer_name: string;
+    vehicle_id: string;
+    start_date: string;
+    end_date: string;
+    total_kobo: number;
+    status: string;
+    payment_status: string;
+    created_at: string;
+  }>;
+  bookingNotifications: PartnerBookingNotificationRow[];
+  broadcasts: BroadcastMessageRow[];
 };
 
 type PartnerSupportMessage = {
@@ -45,7 +62,7 @@ type BankOption = {
   code: string;
 };
 
-type TabKey = "overview" | "fleet" | "wallet" | "disputes" | "support";
+type TabKey = "overview" | "bookings" | "fleet" | "wallet" | "disputes" | "support";
 
 const CATEGORY_OPTIONS: Array<{ value: VehicleCategory; label: string }> = [
   { value: "standard_sedan", label: "Standard Sedan" },
@@ -109,6 +126,8 @@ export default function PartnerDashboardPage() {
   const [loading, setLoading] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerSuccess, setBannerSuccess] = useState<string | null>(null);
+  const [markingBookingNotificationId, setMarkingBookingNotificationId] = useState<string | null>(null);
+  const unreadBookingAlertCount = data?.bookingNotifications.filter((notification) => !notification.is_read).length ?? 0;
 
   // Onboarding / KYC state
   const [businessName, setBusinessName] = useState("");
@@ -197,6 +216,29 @@ export default function PartnerDashboardPage() {
     }
   }, [router]);
 
+  async function markBookingNotificationRead(notificationId: string) {
+    if (!accessToken) return;
+    setMarkingBookingNotificationId(notificationId);
+    setBannerError(null);
+    try {
+      const response = await fetch("/api/partner/dashboard", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ action: "mark_booking_notification_read", notificationId }),
+      });
+      const payload = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Could not mark booking alert as read.");
+      await fetchDashboard(accessToken);
+    } catch (error) {
+      setBannerError(error instanceof Error ? error.message : "Could not mark booking alert as read.");
+    } finally {
+      setMarkingBookingNotificationId(null);
+    }
+  }
+
   useEffect(() => {
     let mounted = true;
     let timedOut = false;
@@ -256,6 +298,19 @@ export default function PartnerDashboardPage() {
   useEffect(() => {
     if (authChecked && !accessToken && !authError) router.replace("/partner/login");
   }, [accessToken, authChecked, authError, router]);
+
+  useEffect(() => {
+    if (!accessToken) return;
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void fetchDashboard(accessToken);
+    };
+    const interval = window.setInterval(refreshWhenVisible, 20_000);
+    window.addEventListener("focus", refreshWhenVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener("focus", refreshWhenVisible);
+    };
+  }, [accessToken, fetchDashboard]);
 
   useEffect(() => {
     if (!accessToken || activeTab !== "support") return;
@@ -405,7 +460,7 @@ export default function PartnerDashboardPage() {
             .from("vehicle-images")
             .upload(path, file, { upsert: false });
           if (uploadError) {
-            throw new Error(`Image upload failed: ${uploadError.message}`);
+          throw new Error(`Vehicle media upload failed: ${uploadError.message}`);
           }
           const { data: publicUrlData } = supabase.storage.from("vehicle-images").getPublicUrl(path);
           uploadedUrls.push(publicUrlData.publicUrl);
@@ -786,6 +841,7 @@ export default function PartnerDashboardPage() {
           {(
             [
               { key: "overview", label: "Overview" },
+              { key: "bookings", label: "Bookings" },
               { key: "fleet", label: `Fleet (${data?.vehicles.length ?? 0})` },
               { key: "wallet", label: "Wallet & Payouts" },
               { key: "disputes", label: `Disputes (${data?.disputes.length ?? 0})` },
@@ -803,6 +859,11 @@ export default function PartnerDashboardPage() {
               }`}
             >
               {tab.label}
+              {tab.key === "bookings" && (
+                <span className={`ml-2 rounded-full px-2 py-0.5 text-[10px] font-black ${unreadBookingAlertCount > 0 ? "bg-rose-500 text-white" : "bg-slate-600 text-slate-100"}`}>
+                  {unreadBookingAlertCount}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -824,6 +885,8 @@ export default function PartnerDashboardPage() {
             {bannerSuccess}
           </div>
         )}
+
+        {data && <BroadcastFeed broadcasts={data.broadcasts} />}
 
         {loading && !data ? (
           <div className="rounded-2xl bg-white p-8 text-center text-sm text-slate-500 shadow-sm">
@@ -951,6 +1014,80 @@ export default function PartnerDashboardPage() {
                 </div>
               </dl>
             </div>
+          </section>
+        )}
+
+        {data && activeTab === "bookings" && (
+          <section className="space-y-6">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-black text-slate-900">Bookings and alerts</h2>
+                <p className="mt-1 text-sm text-slate-600">New customer requests appear here with the vehicle, dates, and booking total.</p>
+              </div>
+              <span className="rounded-full bg-rose-50 px-3 py-1 text-xs font-bold text-rose-800 ring-1 ring-rose-200">
+                {unreadBookingAlertCount} unread alert{unreadBookingAlertCount === 1 ? "" : "s"}
+              </span>
+            </div>
+
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <h3 className="text-lg font-bold text-slate-900">Recent booking alerts</h3>
+              {data.bookingNotifications.length === 0 ? (
+                <p className="mt-3 text-sm text-slate-600">No booking alerts yet.</p>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {data.bookingNotifications.map((notification) => (
+                    <article key={notification.id} className={`rounded-xl border p-4 ${notification.is_read ? "border-slate-200 bg-slate-50" : "border-amber-300 bg-amber-50"}`}>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="font-bold text-slate-900">{notification.customer_name} booked {notification.vehicle_name}</p>
+                          <p className="mt-1 text-sm text-slate-700">{notification.pickup_date} to {notification.dropoff_date}</p>
+                          <p className="mt-1 text-sm font-black text-slate-900">{formatNgn(Number(notification.total_ngn))}</p>
+                          <p className="mt-1 text-xs text-slate-500">{new Date(notification.created_at).toLocaleString()}</p>
+                        </div>
+                        {!notification.is_read && (
+                          <button
+                            type="button"
+                            disabled={markingBookingNotificationId === notification.id}
+                            onClick={() => void markBookingNotificationRead(notification.id)}
+                            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800 disabled:opacity-50"
+                          >
+                            {markingBookingNotificationId === notification.id ? "Saving..." : "Mark read"}
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-lg font-bold text-slate-900">Active bookings</h3>
+                <span className="text-xs text-slate-500">{data.activeBookings.length} request{data.activeBookings.length === 1 ? "" : "s"}</span>
+              </div>
+              {data.activeBookings.length === 0 ? (
+                <p className="mt-3 text-sm text-slate-600">No active bookings for your vehicles.</p>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  {data.activeBookings.map((booking) => {
+                    const vehicle = data.vehicles.find((item) => item.id === booking.vehicle_id);
+                    return (
+                      <article key={booking.id} className="rounded-xl border border-slate-200 p-4">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <p className="font-bold text-slate-900">{vehicle?.name ?? "Vehicle"} · {booking.booking_reference}</p>
+                            <p className="mt-1 text-sm text-slate-700">{booking.customer_name} · {booking.start_date} to {booking.end_date}</p>
+                            <p className="mt-1 text-sm font-black text-slate-900">{formatNgn(Number(booking.total_kobo) / 100)}</p>
+                          </div>
+                          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-bold capitalize text-slate-700">{booking.status.replaceAll("_", " ")} · {booking.payment_status}</span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </section>
         )}
 
@@ -1115,12 +1252,12 @@ export default function PartnerDashboardPage() {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600">
-                    Photos (vehicle-images)
+                    Photos and videos (vehicle-images)
                   </label>
                   <input
                     type="file"
                     multiple
-                    accept="image/*,application/pdf,.doc,.docx,video/*"
+                    accept="image/*,video/*"
                     onChange={(e) => setVehicleFiles((prev) => [...prev, ...Array.from(e.target.files ?? [])])}
                     className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                   />

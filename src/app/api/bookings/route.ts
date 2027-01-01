@@ -108,7 +108,7 @@ export async function POST(request: Request) {
     const { data: vehicle, error: vehicleError } = await supabase
       .from("vehicles")
       .select(
-        "id, partner_id, allowed_tiers, daily_rate_kobo, is_verified, is_available, caution_deposit, chauffeur_available, chauffeur_daily_fee, chauffeur_daily_rate",
+        "id, partner_id, name, allowed_tiers, daily_rate_kobo, is_verified, is_available, caution_deposit, chauffeur_available, chauffeur_daily_fee, chauffeur_daily_rate",
       )
       .eq("id", input.vehicleId)
       .maybeSingle();
@@ -312,6 +312,23 @@ export async function POST(request: Request) {
           { status: usageError ? 500 : 409 },
         );
       }
+    }
+
+    const { error: notificationError } = await supabase.from("partner_booking_notifications").insert({
+      partner_id: vehicle.partner_id,
+      booking_id: booking.id,
+      customer_name: input.customerName,
+      vehicle_name: vehicle.name,
+      pickup_date: input.startDate,
+      dropoff_date: input.endDate,
+      total_ngn: Math.round((pricing.totalKobo / 100) * 100) / 100,
+    });
+    if (notificationError) {
+      console.error("[bookings] Partner booking alert could not be saved:", {
+        bookingId: booking.id,
+        code: notificationError.code,
+        message: notificationError.message,
+      });
     }
 
     return NextResponse.json(

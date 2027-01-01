@@ -10,7 +10,7 @@ function databaseFailure(operation: string, error: { message: string; code: stri
   const message = `${error.message} (code ${error.code})`;
   const migrationRequired = ["42P01", "42703", "42501", "PGRST204", "PGRST205"].includes(error.code);
   return migrationRequired
-    ? `${message}. Apply supabase/migrations/008_admin_broadcast_and_promo_usage.sql and reload the Supabase API schema.`
+    ? `${message}. Apply the broadcast migrations 008 and 010, then reload the Supabase API schema.`
     : message;
 }
 
@@ -47,21 +47,27 @@ export async function POST(request: Request) {
 
   if (
     !isRecord(body) ||
-    !["customers", "partners", "both"].includes(String(body.audience)) ||
+    !["customers", "partners", "both", "all"].includes(String(body.audience)) ||
     typeof body.subject !== "string" ||
     !body.subject.trim() ||
     typeof body.message !== "string" ||
-    !body.message.trim()
+    !body.message.trim() ||
+    (body.expiresAt !== undefined && body.expiresAt !== null && typeof body.expiresAt !== "string")
   ) {
     return NextResponse.json(
-      { error: "Audience (customers, partners, or both), subject, and message are required." },
+      { error: "Audience (customers, partners, or all), subject, and message are required." },
       { status: 400 },
     );
   }
 
-  const audience = String(body.audience) as "customers" | "partners" | "both";
+  const audience = String(body.audience) === "both" ? "all" : String(body.audience) as "customers" | "partners" | "all";
   const subject = body.subject.trim();
   const message = body.message.trim();
+  const expiresAt = typeof body.expiresAt === "string" && body.expiresAt.trim() ? body.expiresAt.trim() : null;
+  const expiresAtTime = expiresAt ? Date.parse(expiresAt) : null;
+  if (expiresAtTime !== null && (!Number.isFinite(expiresAtTime) || expiresAtTime <= Date.now())) {
+    return NextResponse.json({ error: "Broadcast expiration must be a valid future date and time." }, { status: 400 });
+  }
 
   let profilesQuery = auth.admin
     .from("profiles")
@@ -95,6 +101,7 @@ export async function POST(request: Request) {
       subject,
       body: message,
       recipient_count: recipientList.length,
+      expires_at: expiresAt ? new Date(expiresAtTime as number).toISOString() : null,
     })
     .select("*")
     .single();

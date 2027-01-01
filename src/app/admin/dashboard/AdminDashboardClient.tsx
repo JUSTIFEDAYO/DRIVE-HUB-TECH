@@ -148,11 +148,12 @@ type PartnerSupportMessage = {
 };
 type AdminBroadcast = {
   id: string;
-  audience: "customers" | "partners" | "both";
+  audience: "customers" | "partners" | "both" | "all";
   subject: string;
   body: string;
   recipient_count: number;
   created_at: string;
+  expires_at: string | null;
 };
 
 const SECTIONS: { id: Section; label: string; defaultTab: Tab; tabs: { id: Tab; label: string }[] }[] = [
@@ -1319,17 +1320,24 @@ function SettingsPanel({
   onSend: (body: Record<string, unknown>) => Promise<boolean>;
   onOpenPromoCodes: () => void;
 }) {
-  const [audience, setAudience] = useState<"customers" | "partners" | "both">("both");
+  const [audience, setAudience] = useState<"customers" | "partners" | "all">("all");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!subject.trim() || !message.trim()) return;
-    const sent = await onSend({ audience, subject: subject.trim(), message: message.trim() });
+    const sent = await onSend({
+      audience,
+      subject: subject.trim(),
+      message: message.trim(),
+      expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
+    });
     if (sent) {
       setSubject("");
       setMessage("");
+      setExpiresAt("");
     }
   }
 
@@ -1344,10 +1352,14 @@ function SettingsPanel({
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
             Audience
             <select value={audience} onChange={(event) => setAudience(event.target.value as typeof audience)} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
-              <option value="both">Customers and partners</option>
+              <option value="all">All customers and partners</option>
               <option value="customers">Customers</option>
               <option value="partners">Partners</option>
             </select>
+          </label>
+          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            Expires (optional)
+            <input type="datetime-local" value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100" />
           </label>
           <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
             Subject
@@ -1378,14 +1390,15 @@ function SettingsPanel({
         <h2 className="font-bold text-slate-900 dark:text-slate-100">Broadcast history</h2>
         {broadcasts.length === 0 ? <div className="mt-4"><EmptyState>No broadcasts have been sent.</EmptyState></div> : (
           <div className="mt-4 overflow-x-auto">
-            <table className="w-full min-w-[600px] border-collapse text-left text-sm">
-              <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400"><tr><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Audience</th><th className="px-4 py-3">Recipients</th><th className="px-4 py-3">Sent</th></tr></thead>
+            <table className="w-full min-w-[720px] border-collapse text-left text-sm">
+              <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 dark:bg-slate-800 dark:text-slate-400"><tr><th className="px-4 py-3">Subject</th><th className="px-4 py-3">Audience</th><th className="px-4 py-3">Recipients</th><th className="px-4 py-3">Sent</th><th className="px-4 py-3">Expires</th></tr></thead>
               <tbody>{broadcasts.map((broadcast) => (
                 <tr key={broadcast.id} className="border-t border-slate-100 dark:border-slate-800">
                   <td className="px-4 py-3 font-semibold text-slate-900 dark:text-slate-100">{broadcast.subject}</td>
                   <td className="px-4 py-3 capitalize text-slate-600 dark:text-slate-300">{broadcast.audience}</td>
                   <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{broadcast.recipient_count.toLocaleString("en-NG")}</td>
                   <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{new Date(broadcast.created_at).toLocaleString()}</td>
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{broadcast.expires_at ? new Date(broadcast.expires_at).toLocaleString() : "Never"}</td>
                 </tr>
               ))}</tbody>
             </table>

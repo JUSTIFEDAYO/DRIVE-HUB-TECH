@@ -1,43 +1,27 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import type { VehicleRow } from "@/types/database";
 import { formatNaira, formatZone } from "@/components/format";
 import { VerificationBadge } from "@/components/VerificationBadge";
-
-function isUsableImageSource(value: string | null | undefined): value is string {
-  if (!value) return false;
-  if (value.startsWith("/")) return true;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:";
-  } catch {
-    return false;
-  }
-}
+import { VehicleMediaGallery } from "@/components/VehicleMediaGallery";
+import { getVehicleMediaUrls } from "@/lib/vehicle-media";
 
 export function VehicleCard({ vehicle }: { vehicle: VehicleRow }) {
-  const image = vehicle.images?.find(isUsableImageSource) ??
-    (isUsableImageSource(vehicle.image_url) ? vehicle.image_url : null);
+  const mediaUrls = getVehicleMediaUrls(vehicle.images, vehicle.image_url);
 
   return (
     <article className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="relative grid h-48 place-items-center overflow-hidden bg-[linear-gradient(145deg,#1e293b,#0f172a)] text-white">
-        {image ? (
-          <Image
-            src={image}
-            alt={vehicle.name}
-            fill
-            unoptimized
-            sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
-            className="object-cover"
-          />
+      <div className="relative min-h-48 overflow-hidden bg-[linear-gradient(145deg,#1e293b,#0f172a)] text-white">
+        {mediaUrls.length > 0 ? (
+          <VehicleMediaGallery mediaUrls={mediaUrls} vehicleName={vehicle.name} />
         ) : (
-          <div className="text-center">
-            <div className="text-5xl" aria-hidden="true">◆</div>
-            <div className="mt-2 text-xs font-black uppercase tracking-widest text-slate-300">
-              {vehicle.category.replaceAll("_", " ")}
+          <div className="grid h-48 place-items-center text-center">
+            <div>
+              <div className="text-5xl" aria-hidden="true">â—†</div>
+              <div className="mt-2 text-xs font-black uppercase tracking-widest text-slate-300">
+                {vehicle.category.replaceAll("_", " ")}
+              </div>
             </div>
           </div>
         )}
@@ -51,7 +35,7 @@ export function VehicleCard({ vehicle }: { vehicle: VehicleRow }) {
         <h3 className="break-words text-lg font-black">{vehicle.name}</h3>
         <p className="mt-2 break-words text-sm text-slate-500">
           {vehicle.location || formatZone(vehicle.home_zone)}
-          {vehicle.transmission ? ` · ${vehicle.transmission}` : ""}
+          {vehicle.transmission ? ` Â· ${vehicle.transmission}` : ""}
         </p>
         <div className="mt-5 flex flex-wrap items-end justify-between gap-3 border-t border-slate-100 pt-4">
           <div>

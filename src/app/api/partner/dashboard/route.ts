@@ -47,6 +47,45 @@ export async function GET(request: Request) {
       : { data: [], error: null };
 
     const vehicleIds = (vehiclesResult.data ?? []).map((v) => v.id);
+    const now = new Date().toISOString();
+    const [activeBookingsResult, bookingNotificationsResult, broadcastsResult] = await Promise.all([
+      vehicleIds.length > 0
+        ? admin
+            .from("bookings")
+            .select("id, booking_reference, customer_name, vehicle_id, start_date, end_date, total_kobo, status, payment_status, created_at")
+            .in("vehicle_id", vehicleIds)
+            .in("status", ["pending", "confirmed", "in_progress"])
+            .order("created_at", { ascending: false })
+            .limit(50)
+        : Promise.resolve({ data: [], error: null }),
+      fleetPartner
+        ? admin
+            .from("partner_booking_notifications")
+            .select("id, partner_id, booking_id, customer_name, vehicle_name, pickup_date, dropoff_date, total_ngn, is_read, created_at")
+            .eq("partner_id", fleetPartner.id)
+            .order("created_at", { ascending: false })
+            .limit(30)
+        : Promise.resolve({ data: [], error: null }),
+      admin
+        .from("broadcast_messages")
+        .select("id, audience, subject, body, recipient_count, created_at, expires_at")
+        .in("audience", ["partners", "both", "all"])
+        .or(`expires_at.is.null,expires_at.gt.${now}`)
+        .order("created_at", { ascending: false })
+        .limit(20),
+    ]);
+    if (activeBookingsResult.error) console.error("[partner/dashboard] Active bookings query failed:", activeBookingsResult.error.message);
+    if (bookingNotificationsResult.error) console.error("[partner/dashboard] Booking notifications query failed:", bookingNotificationsResult.error.message);
+    if (broadcastsResult.error) console.error("[partner/dashboard] Broadcast query failed:", broadcastsResult.error.message);
+    const pendingHoldCutoff = Date.now() - 30 * 60 * 1000;
+    const activeBookings = (activeBookingsResult.data ?? []).filter((booking) =>
+      booking.status === "confirmed" || booking.status === "in_progress" ||
+      (booking.status === "pending" && (
+        booking.payment_status === "paid" ||
+        (booking.payment_status === "unpaid" && Date.parse(booking.created_at) >= pendingHoldCutoff)
+      )),
+    );
+
     const { data: blackoutDates } =
       vehicleIds.length > 0
         ? await admin
@@ -93,6 +132,9 @@ export async function GET(request: Request) {
       profile,
       fleetPartner: fleetPartner ?? null,
       vehicles: vehiclesResult.data ?? [],
+      activeBookings,
+      bookingNotifications: bookingNotificationsResult.data ?? [],
+      broadcasts: broadcastsResult.data ?? [],
       blackoutDates: blackoutDates ?? [],
       wallet: wallet ?? {
         partner_id: userId,
@@ -129,6 +171,30 @@ export async function PATCH(request: Request) {
   }
 
   const admin = createSupabaseAdminClient();
+
+  if (body.action === "mark_booking_notification_read") {
+    const notificationId = typeof body.notificationId === "string" ? body.notificationId : "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(notificationId)) {
+      return NextResponse.json({ error: "A valid booking alert is required." }, { status: 400 });
+    }
+    const { data: fleetPartner, error: fleetPartnerError } = await admin
+      .from("fleet_partners")
+      .select("id")
+      .eq("profile_id", userId)
+      .maybeSingle();
+    if (fleetPartnerError) return NextResponse.json({ error: fleetPartnerError.message }, { status: 500 });
+    if (!fleetPartner) return NextResponse.json({ error: "Fleet partner record not found." }, { status: 404 });
+    const { data, error } = await admin
+      .from("partner_booking_notifications")
+      .update({ is_read: true })
+      .eq("id", notificationId)
+      .eq("partner_id", fleetPartner.id)
+      .select("id")
+      .maybeSingle();
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    if (!data) return NextResponse.json({ error: "Booking alert was not found." }, { status: 404 });
+    return NextResponse.json({ markedRead: true });
+  }
 
   if (body.action === "submit_kyc") {
     const businessName = typeof body.businessName === "string" ? body.businessName.trim() : "";

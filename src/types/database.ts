@@ -229,10 +229,24 @@ export type AdminAuditLogRow = Record<string, unknown> & {
 export type BroadcastMessageRow = Record<string, unknown> & {
   id: string;
   admin_id: string;
-  audience: "customers" | "partners" | "both";
+  audience: "customers" | "partners" | "both" | "all";
   subject: string;
   body: string;
   recipient_count: number;
+  created_at: string;
+  expires_at: string | null;
+};
+
+export type PartnerBookingNotificationRow = Record<string, unknown> & {
+  id: string;
+  partner_id: string;
+  booking_id: string;
+  customer_name: string;
+  vehicle_name: string;
+  pickup_date: string;
+  dropoff_date: string;
+  total_ngn: number;
+  is_read: boolean;
   created_at: string;
 };
 
@@ -313,6 +327,10 @@ export interface Database {
       broadcast_messages: TableDefinition<
         BroadcastMessageRow,
         "admin_id" | "audience" | "subject" | "body"
+      >;
+      partner_booking_notifications: TableDefinition<
+        PartnerBookingNotificationRow,
+        "partner_id" | "booking_id" | "customer_name" | "vehicle_name" | "pickup_date" | "dropoff_date" | "total_ngn"
       >;
       partner_support_messages: TableDefinition<
         PartnerSupportMessageRow,

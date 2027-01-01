@@ -60,7 +60,7 @@ export function FleetSection({
       setIsSignedIn(true);
       const { data, error } = await supabase
         .from("vehicles")
-        .select("*")
+        .select("id, partner_id, name, category, allowed_tiers, daily_rate_kobo, plate_number, home_zone, is_verified, is_available, is_suspended, image_url, images, caution_deposit, chauffeur_daily_rate, chauffeur_daily_fee, chauffeur_available, transmission, location, rejection_reason, created_at")
         .eq("is_verified", true)
         .eq("is_available", true)
         .order("created_at", { ascending: false });

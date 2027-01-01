@@ -1,15 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { isVehicleVideoUrl } from "@/lib/vehicle-media";
 
 type VehicleMediaGalleryProps = {
   mediaUrls: string[];
   vehicleName: string;
 };
-
-function isVideoUrl(url: string): boolean {
-  return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(url);
-}
 
 export function VehicleMediaGallery({ mediaUrls, vehicleName }: VehicleMediaGalleryProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -47,7 +44,7 @@ export function VehicleMediaGallery({ mediaUrls, vehicleName }: VehicleMediaGall
         className="flex snap-x snap-mandatory gap-2 overflow-x-auto pb-1 scroll-smooth"
       >
         {mediaUrls.map((url, index) =>
-          isVideoUrl(url) ? (
+          isVehicleVideoUrl(url) ? (
             <video
               key={`${url}-${index}`}
               src={url}
